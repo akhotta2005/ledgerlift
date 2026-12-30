@@ -34,16 +34,18 @@ dialog{width:min(950px,94vw);height:84vh;background:var(--bg);color:var(--fg);bo
 #ring{position:fixed;width:30px;height:30px;margin:-15px;border:2px solid var(--gold);border-radius:50%;pointer-events:none;z-index:99;left:-50px;top:0;transition:left .12s ease-out,top .12s ease-out,transform .2s}
 #ring.big{transform:scale(1.6);background:#a8761c22}
 @media(pointer:coarse){#ring{display:none}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.note{border:1px solid var(--gold);border-radius:10px;padding:10px 14px;font-weight:700;text-align:center}
+@media print{header,footer,#bgc,#ring,button,input,select,.note{display:none!important}}
 </style></head><body>
 <canvas id="bgc"></canvas><div id="ring"></div>
 <header><a class="logo" href="#">Ledger<b>Lift</b></a><button id="theme">Dark theme</button></header>
-<main><div id="home"><div class="hero"><h1>From documents to books, faster</h1><p>Your files are processed inside your browser and are not uploaded.</p></div>
+<main><div id="home"><div class="hero"><h1>From documents to books, faster</h1><p>Your files are processed inside your browser and are not uploaded.</p><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p></div>
 <div class="cards"><a class="card" href="#bank"><strong>Bank Statement Analysis</strong><small>Opening and closing balance, interest income and expense, and searchable ledgers for every account.</small></a>
 <a class="card" href="#tally"><strong>Import Voucher Details to Tally</strong><small>Turn purchase and sales bills, including scans, into Tally ledgers and vouchers.</small></a></div></div>
-<section id="bank"><a href="#">← Home</a><h1>Bank Statement Analysis</h1>
+<section id="bank"><a href="#">← Home</a><h1>Bank Statement Analysis</h1><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p><p><button class="wipe" data-w="bank">Clear data</button> <button onclick="print()">Print / Save PDF</button></p>
 <p>Add one client’s statements (PDF, any number of files and accounts). Files are read on this device and are not uploaded.</p>
-<p><label>Financial year <select id="fy"></select></label> <input type="file" id="files" accept=".pdf" multiple></p>
-<div id="list"></div><div id="out"></div>
+<p><label>Period <select id="per"><option value="fy">Financial year</option><option value="all">All entries</option><option value="q0">Q1 (Apr–Jun)</option><option value="q1">Q2 (Jul–Sep)</option><option value="q2">Q3 (Oct–Dec)</option><option value="q3">Q4 (Jan–Mar)</option><option value="d7">Last 7 days</option><option value="d30">Last 30 days</option><option value="m3">Last 3 months</option><option value="m6">Last 6 months</option><option value="m12">Last 12 months</option><option value="month">A particular month</option><option value="custom">From date to date</option><option value="n10">Last 10 transactions</option><option value="n50">Last 50 transactions</option></select></label> <label>FY <select id="fy"></select></label> <input autocomplete="off" type="month" id="mon" aria-label="Month"> <label>From <input autocomplete="off" type="date" id="from"></label> <label>To <input autocomplete="off" type="date" id="to"></label> <input autocomplete="off" type="file" id="files" accept=".pdf" multiple></p>
+<div id="list"></div><p><input autocomplete="off" type="search" id="tq" placeholder="Search narration or party"> <select id="tdir"><option value="">All entries</option><option value="1">Money in</option><option value="-1">Money out</option></select> <input autocomplete="off" type="number" id="tmin" placeholder="Min amount"> <input autocomplete="off" type="number" id="tmax" placeholder="Max amount"></p><div id="out"></div>
 <p><button id="csv">Download Excel-readable CSV</button> <button id="masters">1. Tally ledgers (XML)</button> <button id="vouchers">2. Tally vouchers (XML)</button></p>
 <script>
 function partyOf(t){
@@ -81,7 +83,7 @@ async function readLines(file){
   const data=await file.arrayBuffer();
   const task=pdfjsLib.getDocument({data,isEvalSupported:false});
   task.onPassword=(cb)=>{const p=prompt('Password for '+file.name);if(p===null)task.destroy();else cb(p)};
-  const pdf=await task.promise,lines=[];
+  const pdf=await task.promise,lines=[];lines.pos=[];
   for(let p=1;p<=pdf.numPages;p++){
     const items=(await (await pdf.getPage(p)).getTextContent()).items.filter(i=>i.str.trim());
     items.sort((a,b)=>b.transform[5]-a.transform[5]);
@@ -90,18 +92,20 @@ async function readLines(file){
       const r=rows[rows.length-1];
       if(r&&Math.abs(r.y-i.transform[5])<3)r.items.push(i);else rows.push({y:i.transform[5],items:[i]});
     }
-    for(const r of rows)lines.push(r.items.sort((a,b)=>a.transform[4]-b.transform[4]).map(i=>i.str).join(' '));
+    for(const r of rows)lines.push(r.items.sort((a,b)=>a.transform[4]-b.transform[4]).map(i=>i.str).join(' ')),lines.pos[lines.length-1]=r.items.map(i=>[i.str,i.transform[4]+i.width/2]);
     lines.push('');
   }
   return lines;
 }
 function parse(lines){
-  const blocks=[];let cur=null,opening=null;
-  for(const l of lines){
+  const blocks=[];let cur=null,opening=null,wx=null,dx=null;
+  for(const [n,l] of lines.entries()){
+    const pos=lines.pos?.[n]||[],w=pos.find(p=>/withdraw|debit/i.test(p[0])),c=pos.find(p=>/deposit|credit/i.test(p[0]));
+    if(w&&c&&w!==c&&!parseDate(l)){wx=w[1];dx=c[1]}
     if(/opening balance|balance b\/f|brought forward/i.test(l)){const m=money(l);if(m.length&&opening===null)opening=m[0].v;cur=null;continue}
     if(!l||/closing balance|statement summary|page \s*(no|\d)|grand total/i.test(l)){cur=null;continue}
     const d=parseDate(l);
-    if(d){cur={d,lines:[l]};blocks.push(cur)}else if(cur&&cur.lines.length<5)cur.lines.push(l);
+    if(d){cur={d,lines:[l],its:[...pos]};blocks.push(cur)}else if(cur&&cur.lines.length<5){cur.lines.push(l);cur.its.push(...pos)}
   }
   const rows=[];
   for(const b of blocks){
@@ -110,7 +114,9 @@ function parse(lines){
     if(m.length<2)continue;
     const bal=m[m.length-1],amt=Math.abs(m[m.length-2].v);
     let text=b.lines.join(' ');m.forEach(x=>text=text.replace(x.raw,' '));
-    rows.push({d:b.d,amt,bal:bal.v,tag:bal.t,text:text.replace(/\s+/g,' ').trim()});
+    const hitAmt=wx!==null&&b.its.find(p=>money(p[0]).length&&Math.abs(Math.abs(money(p[0])[0].v)-amt)<.01);
+    const side=hitAmt?(Math.abs(hitAmt[1]-dx)<Math.abs(hitAmt[1]-wx)?1:-1):0;
+    rows.push({side,d:b.d,amt,bal:bal.v,tag:bal.t,text:text.replace(/\s+/g,' ').trim()});
   }
   // Some banks list the newest entry first
   let up=0,down=0;
@@ -122,10 +128,13 @@ function parse(lines){
   if(down>up||(rows.length>1&&down===up&&rows[0].d>rows[rows.length-1].d))rows.reverse();
   return{rows,opening};
 }
+let gen=0;
 $('files').onchange=async e=>{
+  const g=gen;
   for(const f of e.target.files){
     try{
       const lines=await readLines(f),r=parse(lines);
+      if(g!==gen)return;
       const no=lines.slice(0,60).join(' ').match(/(?:a\/c|account)\s*(?:no|number)?[^0-9X*]{0,20}([0-9X*]{8,18})/i);
       files.push({...r,name:f.name,acct:no?'A/c ending '+no[1].slice(-4):f.name,type:/overdraft|cash credit/i.test(lines.slice(0,60))?'od':/loan/i.test(lines.slice(0,30))?'loan':/current\s*(a\/c|account)/i.test(lines.slice(0,40).join(' '))?'current':/savings?\b/i.test(lines.slice(0,40).join(' '))?'savings':'bank'});
     }catch(err){files.push({name:f.name,acct:f.name,type:'bank',rows:[],error:'Could not open: '+err.message})}
@@ -134,7 +143,7 @@ $('files').onchange=async e=>{
   e.target.value='';
 };
 function draw(){
-  $('list').innerHTML=files.length?'<h2>Files added</h2><p>Give files of the same account the same name.</p><div class="scroll"><table><tr><th>File<th>Account<th>Type<th>Entries</tr>'+files.map((f,i)=>`<tr><td>${esc(f.name)}<td><input data-i="${i}" data-k="acct" value="${esc(f.acct)}"><td><select data-i="${i}" data-k="type">${[['bank','Savings or current (select)'],['savings','Savings'],['current','Current'],['od','Overdraft / CC'],['loan','Loan']].map(([v,t])=>`<option value="${v}"${f.type===v?' selected':''}>${t}</option>`).join('')}</select><td>${f.rows.length||`<span class="warn">${esc(f.error||'None read. It may be a scanned PDF or an unsupported layout.')}</span>`}</tr>`).join('')+'</table></div>':'';
+  $('list').innerHTML=files.length?'<h2>Files added</h2><p>Give files of the same account the same name.</p><div class="scroll"><table><tr><th>File<th>Account<th>Type<th>Entries</tr>'+files.map((f,i)=>`<tr><td>${esc(f.name)}<td><input autocomplete="off" data-i="${i}" data-k="acct" value="${esc(f.acct)}"><td><select data-i="${i}" data-k="type">${[['bank','Savings or current (select)'],['savings','Savings'],['current','Current'],['od','Overdraft / CC'],['loan','Loan']].map(([v,t])=>`<option value="${v}"${f.type===v?' selected':''}>${t}</option>`).join('')}</select><td>${f.rows.length||`<span class="warn">${esc(f.error||'None read. It may be a scanned PDF or an unsupported layout.')}</span>`}</tr>`).join('')+'</table></div>':'';
   build();
 }
 $('list').onchange=e=>{const t=e.target;files[t.dataset.i][t.dataset.k]=t.value;draw()};
@@ -145,6 +154,31 @@ function guess(text,flow){
   if(/cash dep|by cash|\bcdm\b/i.test(text))return'Cash deposit';
   if(/atm|cash wdl|cash withdrawal|to self/i.test(text))return'Cash withdrawal';
   return'Other';
+}
+function range(latest){
+  const p=$('per').value,y=+$('fy').value,date=v=>v?new Date(v+'T00:00:00'):null;
+  let from=new Date(1900,0,1),to=new Date(2900,0,1);
+  const L=latest,back=m=>new Date(L.getFullYear(),L.getMonth()-m,L.getDate()+1);
+  if(p==='fy'){from=new Date(y,3,1);to=new Date(y+1,2,31)}
+  if(p[0]==='q'){const q=+p[1];from=new Date(y,3+q*3,1);to=new Date(y,6+q*3,0)}
+  if(p[0]==='d'){from=new Date(L.getFullYear(),L.getMonth(),L.getDate()-p.slice(1)+1);to=L}
+  if(/^m\d/.test(p)){from=back(+p.slice(1));to=L}
+  if(p==='month'&&$('mon').value){const[a,b]=$('mon').value.split('-');from=new Date(a,b-1,1);to=new Date(a,b,0)}
+  if(p==='custom'){from=date($('from').value)||from;to=date($('to').value)||to}
+  return[from,to];
+}
+function monthly(a){
+  const m=new Map();
+  for(const r of a.rows){const k=MON[r.d.getMonth()].toUpperCase()+' '+r.d.getFullYear();(m.get(k)||m.set(k,[]).get(k)).push(r)}
+  const t=(l,s)=>l.filter(r=>r.flow*s>0).reduce((n,r)=>n+r.amt,0);
+  return'<div class="scroll"><table><tr><th>Month<th class="n">Opening<th class="n">Money in<th class="n">Money out<th class="n">Closing</tr>'+[...m].map(([k,l],i,all)=>`<tr><td>${k}<td class="n">${inr(i?all[i-1][1].at(-1).signed:a.open)}<td class="n">${inr(t(l,1))}<td class="n">${inr(t(l,-1))}<td class="n">${inr(l.at(-1).signed)}</tr>`).join('')+'</table></div>';
+}
+function filterTx(){
+  const q=$('tq').value.toLowerCase(),d=+$('tdir').value,min=+$('tmin').value||0,max=+$('tmax').value||Infinity;
+  report.forEach((a,i)=>a.rows.forEach((r,j)=>{
+    const el=document.querySelector(`#out select[data-a="${i}"][data-r="${j}"]`);
+    el?.closest('tr').classList.toggle('hide',!((r.text+' '+r.party).toLowerCase().includes(q)&&(!d||r.flow*d>0)&&r.amt>=min&&r.amt<=max));
+  }));
 }
 function build(){
   const start=new Date(+$('fy').value,3,1),end=new Date(+$('fy').value+1,2,31);
@@ -166,31 +200,39 @@ function build(){
     let prev=null;
     for(const r of all){
       if(prev===null&&r.first!=null)prev=loan?-Math.abs(r.first):r.first;
+      r.guessed=false;
+      if(prev===null){
+        const sign=r.side||(/\b(cr|by|credit|deposit|dep|received|int)\b/i.test(r.text)?1:-1);
+        prev=r.signed-sign*r.amt;r.guessed=!r.side;
+      }
       r.open=prev;
-      const diff=prev===null?null:r.signed-prev;
-      r.ok=diff!==null&&Math.abs(Math.abs(diff)-r.amt)<.01;
+      const diff=r.signed-prev;
+      r.ok=Math.abs(Math.abs(diff)-r.amt)<.01;
       r.flow=r.ok?diff:(/\bcr\b|by |dep|credit/i.test(r.text)&&!loan?r.amt:-r.amt);
       r.cat??=guess(r.text,r.flow);
       r.party??=['Interest income','Interest expense','Bank charges','Cash deposit','Cash withdrawal'].includes(r.cat)?'':partyOf(r.text);
       prev=r.signed;
     }
-    const rows=all.filter(r=>r.d>=start&&r.d<=end);
-    const sum=c=>rows.filter(r=>r.cat===c).reduce((s,r)=>s+r.amt,0);
-    const last=rows[rows.length-1];
+    const[from,to]=range(all[all.length-1].d);
+    let rows=all.filter(r=>r.d>=from&&r.d<=to);
+    const p=$('per').value;if(p[0]==='n')rows=rows.slice(-p.slice(1));
+    const before=all[rows.length?all.indexOf(rows[0])-1:all.filter(r=>r.d<from).length-1];
+    const open=before?before.signed:rows[0]?.open??null,close=rows.length?rows[rows.length-1].signed:before?.signed??null;
+    const sum=c=>rows.filter(r=>r.cat===c).reduce((t,r)=>t+r.amt,0);
     const notes=[];
-    if(!rows.length)notes.push('No entries in this year.');
-    else{
-      const have=new Set(rows.map(r=>r.d.getMonth()));
-      const gaps=[...Array(12).keys()].map(i=>(i+3)%12).filter(m=>!have.has(m)).map(m=>MON[m]);
-      if(gaps.length)notes.push('No entries for: '+gaps.join(', ')+'. Confirm no statement is missing.');
-      const bad=rows.filter(r=>!r.ok).length;
-      if(bad)notes.push(bad+' entries do not tally with the running balance. Check them (marked “Check”).');
-    }
-    return{acct,rows,notes,type:loan?'loan':list.some(f=>f.type==='od')?'od':list[0].type,open:rows[0]?.open??null,close:last?.signed??null,inc:sum('Interest income'),exp:sum('Interest expense'),chg:sum('Bank charges')};
+    if(!rows.length)notes.push('No entries in this period.');
+    if(all[0].guessed&&!before)notes.push('Opening balance was worked out from the first entry, judging debit or credit from its narration. Please verify it.');
+    if(from>new Date(1900,0,1)&&all[0].d>from)notes.push('Statement starts on '+day(all[0].d)+', after the period begins.');
+    if(to<new Date(2900,0,1)&&all[all.length-1].d<to)notes.push('Last entry is on '+day(all[all.length-1].d)+'. Confirm no later statement is missing.');
+    for(let i=1;i<rows.length;i++){const g=(rows[i].d.getFullYear()-rows[i-1].d.getFullYear())*12+rows[i].d.getMonth()-rows[i-1].d.getMonth();if(g>1)notes.push('No entries between '+day(rows[i-1].d)+' and '+day(rows[i].d)+'.')}
+    const bad=rows.filter(r=>!r.ok).length;
+    if(bad)notes.push(bad+' entries do not tally with the running balance (marked “Check”).');
+    return{acct,rows,notes,type:loan?'loan':list.some(f=>f.type==='od')?'od':list[0].type,open,close,inc:sum('Interest income'),exp:sum('Interest expense'),chg:sum('Bank charges')};
   });
   const open=[...document.querySelectorAll('#out details')].map(d=>d.open);
   const TYPE={savings:'Savings',current:'Current',od:'Overdraft',loan:'Loan',bank:'Savings / Current'};
-  $('out').innerHTML=report.length?'<div class="top"><h2>Summary</h2><button id="show">Show Ledgers</button></div><div class="scroll"><table><tr><th>Account<th>Type<th class="n">Opening Balance<th class="n">Closing Balance<th class="n">Interest Income<th class="n">Interest Expense</tr>'+report.map(a=>`<tr><td>${esc(a.acct)}<td>${TYPE[a.type]}<td class="n">${inr(a.open)}<td class="n">${inr(a.close)}<td class="n">${inr(a.inc)}<td class="n">${inr(a.exp)}</tr>`).join('')+'</table></div><p>“Dr” means you owe the bank.</p>'+report.map((a,i)=>`${a.notes.map(n=>`<p class="warn">${esc(a.acct)}: ${esc(n)}</p>`).join('')}<details${open[i]?' open':''}><summary>${esc(a.acct)}: check transactions</summary><div class="scroll"><table><tr><th>Date<th>Narration<th class="n">Money in<th class="n">Money out<th class="n">Balance<th>Party<th>Head</tr>${a.rows.map((r,j)=>`<tr><td>${day(r.d)}<td>${esc(r.text)}${r.ok?'':' <b class="warn">Check</b>'}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}<td class="n">${inr(r.signed)}<td><input data-a="${i}" data-r="${j}" data-k="party" value="${esc(r.party)}"><td><select data-a="${i}" data-r="${j}">${CATS.map(c=>`<option${c===r.cat?' selected':''}>${c}</option>`).join('')}</select></tr>`).join('')}</table></div></details>`).join(''):'';
+  $('out').innerHTML=report.length?'<div class="top"><h2>Summary</h2><button id="show">Show Ledgers</button></div><div class="scroll"><table><tr><th>Account<th>Type<th class="n">Opening Balance<th class="n">Closing Balance<th class="n">Interest Income<th class="n">Interest Expense</tr>'+report.map(a=>`<tr><td>${esc(a.acct)}<td>${TYPE[a.type]}<td class="n">${inr(a.open)}<td class="n">${inr(a.close)}<td class="n">${inr(a.inc)}<td class="n">${inr(a.exp)}</tr>`).join('')+'</table></div><p>“Dr” means you owe the bank.</p>'+report.map((a,i)=>`${a.notes.map(n=>`<p class="warn">${esc(a.acct)}: ${esc(n)}</p>`).join('')}<h2>${esc(a.acct)}: month-wise</h2>${monthly(a)}<details${open[i]?' open':''}><summary>${esc(a.acct)}: check transactions</summary><div class="scroll"><table><tr><th>Date<th>Narration<th class="n">Money in<th class="n">Money out<th class="n">Balance<th>Party<th>Head</tr>${a.rows.map((r,j)=>`<tr><td>${day(r.d)}<td>${esc(r.text)}${r.ok?'':' <b class="warn">Check</b>'}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}<td class="n">${inr(r.signed)}<td><input autocomplete="off" data-a="${i}" data-r="${j}" data-k="party" value="${esc(r.party)}"><td><select data-a="${i}" data-r="${j}">${CATS.map(c=>`<option${c===r.cat?' selected':''}>${c}</option>`).join('')}</select></tr>`).join('')}</table></div></details>`).join(''):'';
+  filterTx();
 }
 $('out').onchange=e=>{const t=e.target;report[t.dataset.a].rows[t.dataset.r][t.dataset.k||'cat']=t.value.trim();const y=scrollY;build();scrollTo(0,y)};
 $('csv').onclick=()=>{
@@ -236,13 +278,13 @@ $('vouchers').onclick=()=>{
   send('Vouchers',out,'tally-2-vouchers.xml');
 };
 </script></section>
-<section id="tally"><a href="#">← Home</a><h1>Import Voucher Details to Tally</h1>
-<p><label>Company name in Tally <input id="co"></label> <label>Company GSTIN <input id="gstin"></label></p>
-<p><label>These bills are <select id="kind"><option>Purchase</option><option>Sales</option></select></label> <input type="file" id="bills" accept=".pdf,image/*" multiple></p>
-<p id="bstat" role="status"></p><p><input id="bfind" type="search" placeholder="Search bills by party, number or file"> <b id="bcount"></b></p><div class="scroll" id="binv"></div>
+<section id="tally"><a href="#">← Home</a><h1>Import Voucher Details to Tally</h1><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p><p><button class="wipe" data-w="tally">Clear data</button></p>
+<p><label>Company name in Tally <input autocomplete="off" id="co"></label> <label>Company GSTIN <input autocomplete="off" id="gstin"></label></p>
+<p><label>These bills are <select id="kind"><option>Purchase</option><option>Sales</option></select></label> <input autocomplete="off" type="file" id="bills" accept=".pdf,image/*" multiple></p>
+<p id="bstat" role="status"></p><p><input autocomplete="off" id="bfind" type="search" placeholder="Search bills by party, number or file"> <b id="bcount"></b></p><div class="scroll" id="binv"></div>
 <p><button id="bm">1. Party ledgers (XML)</button> <button id="bv">2. Bill vouchers (XML)</button></p></section></main>
 <footer>Designed and Developed by <a href="https://anilkumarhotta.vercel.app" target="_blank" rel="noopener">Anil Kumar Hotta</a></footer>
-<dialog id="dlg"><div class="top"><h2>Ledgers</h2><button id="shut">Close</button></div><input id="find" type="search" placeholder="Search ledger name" style="width:100%"><div id="names"></div><div class="scroll" id="led"></div></dialog>
+<dialog id="dlg"><div class="top"><h2>Ledgers</h2><button id="shut">Close</button></div><input autocomplete="off" id="find" type="search" placeholder="Search ledger name" style="width:100%"><div id="names"></div><div class="scroll" id="led"></div></dialog>
 <script>
 let bills=[],ocr;
 const NUM=l=>[...l.matchAll(/(?<![\d.])\d[\d,]*(?:\.\d{1,2})?(?![\d.]|\s*%)/g)].map(m=>+m[0].replace(/,/g,''));
@@ -284,13 +326,13 @@ const problem=b=>!b.party||!b.date||!(b.total>0)?'Fill missing details':Math.abs
 const COLS=[['date','Date','date'],['no','Bill no.'],['party','Party'],['addr','Address'],['gst','GSTIN'],['taxable','Taxable','number'],['c','CGST','number'],['sg','SGST','number'],['ig','IGST','number'],['total','Total','number']];
 function showBills(){
   const bad=bills.filter(problem).length;$('bcount').textContent=bills.length?`${bills.length-bad} ready, ${bad} need attention`:'';
-  $('binv').innerHTML=bills.length?'<table><tr><th>File'+COLS.map(c=>'<th>'+c[1]).join('')+'<th>Status</tr>'+bills.map((b,i)=>`<tr class="${[b.file,b.party,b.no].join(' ').toLowerCase().includes($('bfind').value.toLowerCase())?'':'hide'}"><td>${esc(b.file)}<br>${b.kind}${b.scan?' (scan: verify every figure)':''}`+COLS.map(([k,,t])=>`<td><input type="${t||'text'}" data-i="${i}" data-k="${k}" value="${esc(b[k])}">`).join('')+`<td class="warn">${problem(b)||'OK'}<br><button data-del="${i}">Remove</button></tr>`).join('')+'</table>':'';
+  $('binv').innerHTML=bills.length?'<table><tr><th>File'+COLS.map(c=>'<th>'+c[1]).join('')+'<th>Status</tr>'+bills.map((b,i)=>`<tr class="${[b.file,b.party,b.no].join(' ').toLowerCase().includes($('bfind').value.toLowerCase())?'':'hide'}"><td>${esc(b.file)}<br>${b.kind}${b.scan?' (scan: verify every figure)':''}`+COLS.map(([k,,t])=>`<td><input autocomplete="off" type="${t||'text'}" data-i="${i}" data-k="${k}" value="${esc(b[k])}">`).join('')+`<td class="warn">${problem(b)||'OK'}<br><button data-del="${i}">Remove</button></tr>`).join('')+'</table>':'';
 }
 $('bills').onchange=async e=>{
-  const list=[...e.target.files],kind=$('kind').value;let failed=[];
+  const g=gen,list=[...e.target.files],kind=$('kind').value;let failed=[];
   for(const [n,f] of list.entries()){
     $('bstat').textContent=`Reading ${n+1} of ${list.length}: ${f.name}`;
-    try{const t=await textOf(f);bills.push({file:f.name,scan:t.scan,...readBill(t.lines,kind)});showBills()}
+    try{const t=await textOf(f);if(g!==gen)return;bills.push({file:f.name,scan:t.scan,...readBill(t.lines,kind)});showBills()}
     catch(err){failed.push(f.name)}
   }
   $('bstat').textContent='Finished.'+(failed.length?' Could not read: '+failed.join(', '):'');e.target.value='';
@@ -345,8 +387,19 @@ $('names').onclick=e=>{
   $('led').innerHTML=`<h2>${esc(n)}</h2><p>Received ${inr(sum(1))} | Paid ${inr(sum(-1))}</p><table><tr><th>Date<th>Account<th>Narration<th class="n">Received<th class="n">Paid</tr>${l.map(r=>`<tr><td>${day(r.d)}<td>${esc(r.acct)}<td>${esc(r.text)}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}</tr>`).join('')}</table>`;
   $('led').scrollIntoView();
 };
+function wipe(w){
+  gen++;
+  if(w==='bank'){files=[];report=[];books={};$('out').innerHTML='';draw();['files','tq','tmin','tmax','mon','from','to','tdir','find'].forEach(i=>$(i).value='');$('per').value='fy';$('fy').value=2025;$('names').innerHTML=$('led').innerHTML='';$('dlg').close()}
+  else{bills=[];['bills','co','gstin','bfind'].forEach(i=>$(i).value='');$('bstat').textContent='';showBills()}
+}
+document.querySelectorAll('.wipe').forEach(b=>b.onclick=()=>confirm('Erase all data on this page?')&&wipe(b.dataset.w));
+['per','mon','from','to'].forEach(i=>$(i).onchange=build);
+['tq','tdir','tmin','tmax'].forEach(i=>$(i).oninput=filterTx);
+onpageshow=e=>{if(e.persisted)location.reload()};
+let was='';
 function route(){
   const h=location.hash.slice(1),v=h==='bank'||h==='tally'?h:'';
+  if(was&&was!==v)wipe(was);was=v;
   $('home').className=v?'hide':'';
   ['bank','tally'].forEach(i=>$(i).className=i===v?'on':'');scrollTo(0,0);
 }
