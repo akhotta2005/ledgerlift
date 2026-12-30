@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LedgerLift | Bank analysis and Tally import</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f4f6fb;--card:#ffffffe6;--fg:#14203d;--mut:#56627f;--l:#d5dcec;--acc:#17377a;--gold:#a8761c;--on:#fff;--warn:#a3341f}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#080e1d;--card:#111a30e6;--fg:#e9eefb;--mut:#9aa7c4;--l:#27345a;--acc:#e2b65a;--gold:#e2b65a;--on:#141004;--warn:#ff9c88}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#080e1d;--card:#111a30e6;--fg:#e9eefb;--mut:#9aa7c4;--l:#27345a;--acc:#e2b65a;--gold:#e2b65a;--on:#141004;--warn:#ff9c88}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 'Plus Jakarta Sans',system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+h1,h2,.logo{font-family:Fraunces,Georgia,serif;line-height:1.2}
+#bgc{position:fixed;inset:0;z-index:-1}
+header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 5vw;background:var(--card);border-color:var(--l);border-style:solid;border-width:0}
+header{border-bottom-width:2px;border-bottom-color:var(--gold);position:sticky;top:0;z-index:5}footer{border-top-width:1px;justify-content:center;margin-top:auto}
+.logo{font-size:22px;color:var(--fg);text-decoration:none}.logo b{color:var(--gold)}a{color:var(--gold);font-weight:700}
+main{width:min(1150px,100% - 32px);margin:24px auto 48px}
+.hero{text-align:center;margin:6vh 0 32px}.hero h1{font-size:clamp(30px,5vw,52px);margin:0}.hero p{color:var(--mut)}
+.cards{display:flex;gap:24px;flex-wrap:wrap;justify-content:center}
+section,.hide{display:none}section.on{display:block;background:var(--card);border:1px solid var(--l);border-radius:18px;padding:24px}
+button,input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--l);border-radius:8px;padding:8px 10px}
+button,.card{position:relative;overflow:hidden;cursor:pointer;transition:transform .2s,box-shadow .2s}
+button{background:var(--acc);color:var(--on);font-weight:700;border:0}
+button::after,.card::after{content:"";position:absolute;top:0;bottom:0;left:-80%;width:50%;background:linear-gradient(100deg,transparent,#ffffff80,transparent);transform:skewX(-20deg)}
+button:hover::after,.card:hover::after{left:140%;transition:left .7s}
+button:hover,.card:hover{transform:translateY(-3px);box-shadow:0 10px 28px #a8761c55}
+.card{flex:1 1 300px;max-width:440px;background:var(--card);border:1px solid var(--gold);border-radius:18px;padding:34px 26px;text-decoration:none;color:var(--fg);text-align:center}
+.card strong{display:block;font:600 24px Fraunces,Georgia,serif;margin-bottom:8px}.card small{color:var(--mut);font-weight:400;font-size:14px}
+table{width:100%;border-collapse:collapse;margin:10px 0 22px}td,th{border-bottom:1px solid var(--l);padding:7px 9px;text-align:left;vertical-align:top}th{color:var(--gold)}
+.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}.warn{color:var(--warn)}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}summary{cursor:pointer;font-weight:700;padding:6px 0}
+dialog{width:min(950px,94vw);height:84vh;background:var(--bg);color:var(--fg);border:1px solid var(--gold);border-radius:16px}
+#names button{display:inline-block;margin:4px;font-weight:600}
+#ring{position:fixed;width:30px;height:30px;margin:-15px;border:2px solid var(--gold);border-radius:50%;pointer-events:none;z-index:99;left:-50px;top:0;transition:left .12s ease-out,top .12s ease-out,transform .2s}
+#ring.big{transform:scale(1.6);background:#a8761c22}
+@media(pointer:coarse){#ring{display:none}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<canvas id="bgc"></canvas><div id="ring"></div>
+<header><a class="logo" href="#">Ledger<b>Lift</b></a><button id="theme">Dark theme</button></header>
+<main><div id="home"><div class="hero"><h1>From documents to books, faster</h1><p>Your files are processed inside your browser and are not uploaded.</p></div>
+<div class="cards"><a class="card" href="#bank"><strong>Bank Statement Analysis</strong><small>Opening and closing balance, interest income and expense, and searchable ledgers for every account.</small></a>
+<a class="card" href="#tally"><strong>Import Voucher Details to Tally</strong><small>Turn purchase and sales bills, including scans, into Tally ledgers and vouchers.</small></a></div></div>
+<section id="bank"><a href="#">← Home</a><h1>Bank Statement Analysis</h1>
+<p>Add one client’s statements (PDF, any number of files and accounts). Files are read on this device and are not uploaded.</p>
+<p><label>Financial year <select id="fy"></select></label> <input type="file" id="files" accept=".pdf" multiple></p>
+<div id="list"></div><div id="out"></div>
+<p><button id="csv">Download Excel-readable CSV</button> <button id="masters">1. Tally ledgers (XML)</button> <button id="vouchers">2. Tally vouchers (XML)</button></p>
+<script>
+function partyOf(t){
+  const skip=/^(upi|neft|imps|rtgs|ach|nach|cr|dr|by|to|trf|transfer|p2a|p2m|payment|pay|paid|chq|cheque|clg|inb|mob|ib|net|bank|ref|no|sbi|hdfc|icici|axis|pnb|bob|sbin|hdfc bank|ybl|paytm)$/i;
+  return t.split(/[\/\-:|*]+/).map(p=>p.replace(/\b(by|to|trf|transfer|neft|imps|rtgs|upi|cr|dr)\b/gi,' ').replace(/\S*\d\S*/g,' ').replace(/\s+/g,' ').trim()).find(p=>p.length>2&&!skip.test(p)&&!p.includes('@'))?.toUpperCase()||'';
+}
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const $=id=>document.getElementById(id);
+const CATS=['Other','Interest income','Interest expense','Bank charges','Cash deposit','Cash withdrawal','Debtor receipt','Creditor payment','Business expense','Drawings / capital','Own account or loan transfer'];
+let files=[],report=[];
+for(let y=2027;y>=2022;y--)$('fy').add(new Option(y+'-'+String(y+1).slice(2),y));
+$('fy').value=2025;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inr=v=>v==null?'Not found':Math.abs(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+(v<0?' Dr':'');
+const day=d=>d.toLocaleDateString('en-GB');
+const MON='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+function parseDate(s){
+  let m=s.match(/^\s*(?:\d{1,5}\s+)?(\d{4})-(\d\d)-(\d\d)/),y,mo,d;
+  if(m)[,y,mo,d]=m;
+  else{
+    m=s.match(/^\s*(?:\d{1,5}\s+)?(\d{1,2})[-\/. ](\d{1,2}|[A-Za-z]{3,9})[-\/., ]+(\d{4}|\d{2})(?!\d)/);
+    if(!m)return null;
+    [,d,mo,y]=m;
+    if(isNaN(mo))mo=MON.indexOf(mo.slice(0,3).toLowerCase())+1;
+  }
+  y=+y;if(y<100)y+=2000;
+  if(mo<1||mo>12||d<1||d>31)return null;
+  return new Date(y,mo-1,+d);
+}
+function money(s){
+  const re=/(?<![\d.\/])(-?\d[\d,]*\.\d{2})(?![\d.\/])(?:\s*\(?(CR|DR)\b\.?\)?)?/gi;
+  return [...s.matchAll(re)].map(m=>{let v=parseFloat(m[1].replace(/,/g,''));const t=(m[2]||'').toUpperCase();if(t==='DR')v=-Math.abs(v);return{v,t,raw:m[0]}});
+}
+async function readLines(file){
+  const data=await file.arrayBuffer();
+  const task=pdfjsLib.getDocument({data,isEvalSupported:false});
+  task.onPassword=(cb)=>{const p=prompt('Password for '+file.name);if(p===null)task.destroy();else cb(p)};
+  const pdf=await task.promise,lines=[];
+  for(let p=1;p<=pdf.numPages;p++){
+    const items=(await (await pdf.getPage(p)).getTextContent()).items.filter(i=>i.str.trim());
+    items.sort((a,b)=>b.transform[5]-a.transform[5]);
+    const rows=[];
+    for(const i of items){
+      const r=rows[rows.length-1];
+      if(r&&Math.abs(r.y-i.transform[5])<3)r.items.push(i);else rows.push({y:i.transform[5],items:[i]});
+    }
+    for(const r of rows)lines.push(r.items.sort((a,b)=>a.transform[4]-b.transform[4]).map(i=>i.str).join(' '));
+    lines.push('');
+  }
+  return lines;
+}
+function parse(lines){
+  const blocks=[];let cur=null,opening=null;
+  for(const l of lines){
+    if(/opening balance|balance b\/f|brought forward/i.test(l)){const m=money(l);if(m.length&&opening===null)opening=m[0].v;cur=null;continue}
+    if(!l||/closing balance|statement summary|page \s*(no|\d)|grand total/i.test(l)){cur=null;continue}
+    const d=parseDate(l);
+    if(d){cur={d,lines:[l]};blocks.push(cur)}else if(cur&&cur.lines.length<5)cur.lines.push(l);
+  }
+  const rows=[];
+  for(const b of blocks){
+    const hit=b.lines.find(l=>money(l).length>1);
+    const m=money(hit||b.lines.join(' '));
+    if(m.length<2)continue;
+    const bal=m[m.length-1],amt=Math.abs(m[m.length-2].v);
+    let text=b.lines.join(' ');m.forEach(x=>text=text.replace(x.raw,' '));
+    rows.push({d:b.d,amt,bal:bal.v,tag:bal.t,text:text.replace(/\s+/g,' ').trim()});
+  }
+  // Some banks list the newest entry first
+  let up=0,down=0;
+  for(let i=1;i<rows.length;i++){
+    const diff=Math.abs(rows[i].bal-rows[i-1].bal);
+    if(Math.abs(diff-rows[i].amt)<.01)up++;
+    if(Math.abs(diff-rows[i-1].amt)<.01)down++;
+  }
+  if(down>up||(rows.length>1&&down===up&&rows[0].d>rows[rows.length-1].d))rows.reverse();
+  return{rows,opening};
+}
+$('files').onchange=async e=>{
+  for(const f of e.target.files){
+    try{
+      const lines=await readLines(f),r=parse(lines);
+      const no=lines.slice(0,60).join(' ').match(/(?:a\/c|account)\s*(?:no|number)?[^0-9X*]{0,20}([0-9X*]{8,18})/i);
+      files.push({...r,name:f.name,acct:no?'A/c ending '+no[1].slice(-4):f.name,type:/overdraft|cash credit/i.test(lines.slice(0,60))?'od':/loan/i.test(lines.slice(0,30))?'loan':/current\s*(a\/c|account)/i.test(lines.slice(0,40).join(' '))?'current':/savings?\b/i.test(lines.slice(0,40).join(' '))?'savings':'bank'});
+    }catch(err){files.push({name:f.name,acct:f.name,type:'bank',rows:[],error:'Could not open: '+err.message})}
+    draw();
+  }
+  e.target.value='';
+};
+function draw(){
+  $('list').innerHTML=files.length?'<h2>Files added</h2><p>Give files of the same account the same name.</p><div class="scroll"><table><tr><th>File<th>Account<th>Type<th>Entries</tr>'+files.map((f,i)=>`<tr><td>${esc(f.name)}<td><input data-i="${i}" data-k="acct" value="${esc(f.acct)}"><td><select data-i="${i}" data-k="type">${[['bank','Savings or current (select)'],['savings','Savings'],['current','Current'],['od','Overdraft / CC'],['loan','Loan']].map(([v,t])=>`<option value="${v}"${f.type===v?' selected':''}>${t}</option>`).join('')}</select><td>${f.rows.length||`<span class="warn">${esc(f.error||'None read. It may be a scanned PDF or an unsupported layout.')}</span>`}</tr>`).join('')+'</table></div>':'';
+  build();
+}
+$('list').onchange=e=>{const t=e.target;files[t.dataset.i][t.dataset.k]=t.value;draw()};
+$('fy').onchange=build;
+function guess(text,flow){
+  if(/\b(int|interest)\b|int\.\s?(pd|coll)/i.test(text))return flow>0?'Interest income':'Interest expense';
+  if(/charge|chrg|\bchg|\bfee\b|gst on/i.test(text)&&flow<0)return'Bank charges';
+  if(/cash dep|by cash|\bcdm\b/i.test(text))return'Cash deposit';
+  if(/atm|cash wdl|cash withdrawal|to self/i.test(text))return'Cash withdrawal';
+  return'Other';
+}
+function build(){
+  const start=new Date(+$('fy').value,3,1),end=new Date(+$('fy').value+1,2,31);
+  const groups={};
+  files.filter(f=>f.rows.length).forEach(f=>(groups[f.acct]??=[]).push(f));
+  report=Object.entries(groups).map(([acct,list])=>{
+    list.sort((a,b)=>a.rows[0].d-b.rows[0].d);
+    const loan=list.some(f=>f.type==='loan'),seen=new Set(),all=[];
+    for(const f of list){
+      const mine=[];
+      f.rows.forEach((r,i)=>{
+        r.signed=loan&&!r.tag?-Math.abs(r.bal):r.bal;
+        const key=[+r.d,r.amt,r.signed].join('|');
+        if(!seen.has(key)){mine.push(key);r.first=i===0?f.opening:null;all.push(r)}
+      });
+      mine.forEach(k=>seen.add(k));
+    }
+    all.sort((a,b)=>a.d-b.d);
+    let prev=null;
+    for(const r of all){
+      if(prev===null&&r.first!=null)prev=loan?-Math.abs(r.first):r.first;
+      r.open=prev;
+      const diff=prev===null?null:r.signed-prev;
+      r.ok=diff!==null&&Math.abs(Math.abs(diff)-r.amt)<.01;
+      r.flow=r.ok?diff:(/\bcr\b|by |dep|credit/i.test(r.text)&&!loan?r.amt:-r.amt);
+      r.cat??=guess(r.text,r.flow);
+      r.party??=['Interest income','Interest expense','Bank charges','Cash deposit','Cash withdrawal'].includes(r.cat)?'':partyOf(r.text);
+      prev=r.signed;
+    }
+    const rows=all.filter(r=>r.d>=start&&r.d<=end);
+    const sum=c=>rows.filter(r=>r.cat===c).reduce((s,r)=>s+r.amt,0);
+    const last=rows[rows.length-1];
+    const notes=[];
+    if(!rows.length)notes.push('No entries in this year.');
+    else{
+      const have=new Set(rows.map(r=>r.d.getMonth()));
+      const gaps=[...Array(12).keys()].map(i=>(i+3)%12).filter(m=>!have.has(m)).map(m=>MON[m]);
+      if(gaps.length)notes.push('No entries for: '+gaps.join(', ')+'. Confirm no statement is missing.');
+      const bad=rows.filter(r=>!r.ok).length;
+      if(bad)notes.push(bad+' entries do not tally with the running balance. Check them (marked “Check”).');
+    }
+    return{acct,rows,notes,type:loan?'loan':list.some(f=>f.type==='od')?'od':list[0].type,open:rows[0]?.open??null,close:last?.signed??null,inc:sum('Interest income'),exp:sum('Interest expense'),chg:sum('Bank charges')};
+  });
+  const open=[...document.querySelectorAll('#out details')].map(d=>d.open);
+  const TYPE={savings:'Savings',current:'Current',od:'Overdraft',loan:'Loan',bank:'Savings / Current'};
+  $('out').innerHTML=report.length?'<div class="top"><h2>Summary</h2><button id="show">Show Ledgers</button></div><div class="scroll"><table><tr><th>Account<th>Type<th class="n">Opening Balance<th class="n">Closing Balance<th class="n">Interest Income<th class="n">Interest Expense</tr>'+report.map(a=>`<tr><td>${esc(a.acct)}<td>${TYPE[a.type]}<td class="n">${inr(a.open)}<td class="n">${inr(a.close)}<td class="n">${inr(a.inc)}<td class="n">${inr(a.exp)}</tr>`).join('')+'</table></div><p>“Dr” means you owe the bank.</p>'+report.map((a,i)=>`${a.notes.map(n=>`<p class="warn">${esc(a.acct)}: ${esc(n)}</p>`).join('')}<details${open[i]?' open':''}><summary>${esc(a.acct)}: check transactions</summary><div class="scroll"><table><tr><th>Date<th>Narration<th class="n">Money in<th class="n">Money out<th class="n">Balance<th>Party<th>Head</tr>${a.rows.map((r,j)=>`<tr><td>${day(r.d)}<td>${esc(r.text)}${r.ok?'':' <b class="warn">Check</b>'}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}<td class="n">${inr(r.signed)}<td><input data-a="${i}" data-r="${j}" data-k="party" value="${esc(r.party)}"><td><select data-a="${i}" data-r="${j}">${CATS.map(c=>`<option${c===r.cat?' selected':''}>${c}</option>`).join('')}</select></tr>`).join('')}</table></div></details>`).join(''):'';
+}
+$('out').onchange=e=>{const t=e.target;report[t.dataset.a].rows[t.dataset.r][t.dataset.k||'cat']=t.value.trim();const y=scrollY;build();scrollTo(0,y)};
+$('csv').onclick=()=>{
+  if(!report.length)return alert('Add statements first.');
+  const q=v=>{let s=String(v??'');if(typeof v==='string'&&/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
+  const out=[['Account','Opening','Closing','Interest income','Interest expense','Charges'],...report.map(a=>[a.acct,a.open,a.close,a.inc,a.exp,a.chg]),[],['Account','Date','Narration','Money in','Money out','Balance','Head','Check'],...report.flatMap(a=>a.rows.map(r=>[a.acct,day(r.d),r.text,r.flow>0?r.amt:'',r.flow<0?r.amt:'',r.signed,r.cat,r.ok?'':'Check']))];
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob(['\ufeff'+out.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
+  link.download='bank-summary.csv';link.click();
+};
+const LEDGER={'Other':['Bank Suspense','Suspense A/c'],'Interest income':['Bank Interest Received','Indirect Incomes'],'Interest expense':['Interest Paid','Indirect Expenses'],'Bank charges':['Bank Charges','Indirect Expenses'],'Cash deposit':['Cash'],'Cash withdrawal':['Cash'],'Debtor receipt':['Debtors (Bank Receipts)','Sundry Debtors'],'Creditor payment':['Creditors (Bank Payments)','Sundry Creditors'],'Business expense':['Business Expenses','Indirect Expenses'],'Drawings / capital':['Drawings and Capital','Capital Account'],'Own account or loan transfer':['Transfer Clearing','Suspense A/c']};
+const GROUP={bank:'Bank Accounts',savings:'Bank Accounts',current:'Bank Accounts',od:'Bank OD A/c',loan:'Loans (Liability)'};
+const x=s=>esc(String(s).replace(/[\x00-\x1f]/g,' '));
+function send(kind,body,name,co){
+  const xml=`<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>${kind}</REPORTNAME>${co?`<STATICVARIABLES><SVCURRENTCOMPANY>${x(co)}</SVCURRENTCOMPANY></STATICVARIABLES>`:''}</REQUESTDESC><REQUESTDATA>${body.map(b=>`<TALLYMESSAGE xmlns:UDF="TallyUDF">${b}</TALLYMESSAGE>`).join('')}</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([xml],{type:'text/xml'}));a.download=name;a.click();
+}
+const used=()=>report.filter(a=>a.rows.length);
+function ledger(name,group,open){
+  return `<LEDGER NAME="${x(name)}" ACTION="Create"><NAME>${x(name)}</NAME><PARENT>${x(group)}</PARENT>${open?`<OPENINGBALANCE>${(-open).toFixed(2)}</OPENINGBALANCE>`:''}</LEDGER>`;
+}
+$('masters').onclick=()=>{
+  if(!used().length)return alert('Add statements first.');
+  const out=used().map(a=>ledger(a.acct,GROUP[a.type],a.rows[0].signed-a.rows[0].flow));
+  const need=new Set(used().flatMap(a=>a.rows.map(r=>r.cat)));
+  used().flatMap(a=>a.rows).filter(r=>r.party&&['Debtor receipt','Creditor payment'].includes(r.cat)).forEach(r=>out.push(ledger(r.party,r.cat==='Debtor receipt'?'Sundry Debtors':'Sundry Creditors')));
+  need.forEach(c=>{const[n,g]=LEDGER[c];if(g)out.push(ledger(n,g))});
+  send('All Masters',out,'tally-1-ledgers.xml');
+};
+$('vouchers').onclick=()=>{
+  if(!used().length)return alert('Add statements first.');
+  const bad=used().reduce((n,a)=>n+a.rows.filter(r=>!r.ok).length,0);
+  if(bad&&!confirm(bad+' entries are marked Check and may be wrong. Export anyway?'))return;
+  const out=used().flatMap(a=>a.rows.filter(r=>r.amt>0).map(r=>{
+    const other=['Debtor receipt','Creditor payment'].includes(r.cat)&&r.party?r.party:LEDGER[r.cat][0],inflow=r.flow>0;
+    const type=a.type==='loan'?'Journal':other==='Cash'?'Contra':inflow?'Receipt':'Payment';
+    const line=(n,dr)=>`<ALLLEDGERENTRIES.LIST><LEDGERNAME>${x(n)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr?'Yes':'No'}</ISDEEMEDPOSITIVE><AMOUNT>${(dr?-r.amt:r.amt).toFixed(2)}</AMOUNT></ALLLEDGERENTRIES.LIST>`;
+    const date=r.d.getFullYear()+String(r.d.getMonth()+1).padStart(2,'0')+String(r.d.getDate()).padStart(2,'0');
+    const dr=inflow?a.acct:other,cr=inflow?other:a.acct;
+    return `<VOUCHER VCHTYPE="${type}" ACTION="Create"><DATE>${date}</DATE><VOUCHERTYPENAME>${type}</VOUCHERTYPENAME><NARRATION>${x(r.text)}</NARRATION>${line(dr,true)}${line(cr,false)}</VOUCHER>`;
+  }));
+  send('Vouchers',out,'tally-2-vouchers.xml');
+};
+</script></section>
+<section id="tally"><a href="#">← Home</a><h1>Import Voucher Details to Tally</h1>
+<p><label>Company name in Tally <input id="co"></label> <label>Company GSTIN <input id="gstin"></label></p>
+<p><label>These bills are <select id="kind"><option>Purchase</option><option>Sales</option></select></label> <input type="file" id="bills" accept=".pdf,image/*" multiple></p>
+<p id="bstat" role="status"></p><p><input id="bfind" type="search" placeholder="Search bills by party, number or file"> <b id="bcount"></b></p><div class="scroll" id="binv"></div>
+<p><button id="bm">1. Party ledgers (XML)</button> <button id="bv">2. Bill vouchers (XML)</button></p></section></main>
+<footer>Designed and Developed by <a href="https://anilkumarhotta.vercel.app" target="_blank" rel="noopener">Anil Kumar Hotta</a></footer>
+<dialog id="dlg"><div class="top"><h2>Ledgers</h2><button id="shut">Close</button></div><input id="find" type="search" placeholder="Search ledger name" style="width:100%"><div id="names"></div><div class="scroll" id="led"></div></dialog>
+<script>
+let bills=[],ocr;
+const NUM=l=>[...l.matchAll(/(?<![\d.])\d[\d,]*(?:\.\d{1,2})?(?![\d.]|\s*%)/g)].map(m=>+m[0].replace(/,/g,''));
+async function textOf(file){
+  const isPdf=/pdf$/i.test(file.name);
+  if(isPdf){const l=await readLines(file);if(l.join('').length>80)return{lines:l.filter(Boolean),scan:false}}
+  ocr??=await Tesseract.createWorker('eng');
+  const imgs=[];
+  if(isPdf){
+    const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+    for(let p=1;p<=pdf.numPages;p++){
+      const page=await pdf.getPage(p),vp=page.getViewport({scale:2.5}),c=document.createElement('canvas');
+      c.width=vp.width;c.height=vp.height;
+      await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;imgs.push(c);
+    }
+  }else imgs.push(file);
+  let t='';for(const i of imgs)t+=(await ocr.recognize(i)).data.text+'\n';
+  return{lines:t.split('\n').filter(l=>l.trim()),scan:true};
+}
+function readBill(lines,kind){
+  const all=lines.join('\n'),own=$('gstin').value.trim().toUpperCase();
+  const gst=(all.toUpperCase().match(/\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]/g)||[]).find(g=>g!==own)||'';
+  let at=kind==='Sales'?lines.findIndex(l=>/bill(ed)?\s*to|buyer|customer/i.test(l)):-1,party='';
+  if(at>=0)party=lines[at].replace(/.*(bill(ed)?\s*to|buyer|customer)( name)?\s*[:\-]?/i,'').trim();
+  if(!party){at=lines.findIndex((l,i)=>i>at&&/[A-Za-z]{3}/.test(l)&&!/invoice|original|duplicate|bill of|cash memo|gstin/i.test(l));party=(lines[at]||'').trim()}
+  const addr=[];
+  for(const l of lines.slice(at+1,at+4)){if(/gstin|invoice|bill no|date|description|hsn/i.test(l))break;addr.push(l.trim())}
+  const find=re=>{const h=lines.filter(l=>re.test(l)&&NUM(l).length);return h.length?NUM(h[h.length-1]).pop():0};
+  const total=find(/grand total|invoice total|total amount|net (amount|payable)|amount payable/i)||find(/\btotal\b/i);
+  const c=find(/cgst/i),sg=find(/sgst|utgst/i),ig=find(/igst/i);
+  const taxable=find(/taxable|sub[\s-]*total/i)||Math.round((total-c-sg-ig)*100)/100;
+  const ds=all.match(/\d{1,2}[-\/. ](\d{1,2}|[A-Za-z]{3,9})[-\/., ]+\d{2,4}/),d=ds&&parseDate(ds[0]);
+  const no=(all.match(/(?:invoice|bill|inv)\.?\s*(?:no|number|#)\.?\s*[:\-]?\s*([A-Z0-9\/\-]*\d[A-Z0-9\/\-]*)/i)||[])[1]||'';
+  const iso=d?[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'):'';
+  return{kind,party,addr:addr.join(', '),gst,no,date:iso,taxable,c,sg,ig,total};
+}
+const diff=b=>Math.round((b.total-b.taxable-b.c-b.sg-b.ig)*100)/100;
+const problem=b=>!b.party||!b.date||!(b.total>0)?'Fill missing details':Math.abs(diff(b))>1?'Amounts do not add up':bills.some(o=>o!==b&&o.no&&o.no===b.no&&o.party===b.party)?'Duplicate':'';
+const COLS=[['date','Date','date'],['no','Bill no.'],['party','Party'],['addr','Address'],['gst','GSTIN'],['taxable','Taxable','number'],['c','CGST','number'],['sg','SGST','number'],['ig','IGST','number'],['total','Total','number']];
+function showBills(){
+  const bad=bills.filter(problem).length;$('bcount').textContent=bills.length?`${bills.length-bad} ready, ${bad} need attention`:'';
+  $('binv').innerHTML=bills.length?'<table><tr><th>File'+COLS.map(c=>'<th>'+c[1]).join('')+'<th>Status</tr>'+bills.map((b,i)=>`<tr class="${[b.file,b.party,b.no].join(' ').toLowerCase().includes($('bfind').value.toLowerCase())?'':'hide'}"><td>${esc(b.file)}<br>${b.kind}${b.scan?' (scan: verify every figure)':''}`+COLS.map(([k,,t])=>`<td><input type="${t||'text'}" data-i="${i}" data-k="${k}" value="${esc(b[k])}">`).join('')+`<td class="warn">${problem(b)||'OK'}<br><button data-del="${i}">Remove</button></tr>`).join('')+'</table>':'';
+}
+$('bills').onchange=async e=>{
+  const list=[...e.target.files],kind=$('kind').value;let failed=[];
+  for(const [n,f] of list.entries()){
+    $('bstat').textContent=`Reading ${n+1} of ${list.length}: ${f.name}`;
+    try{const t=await textOf(f);bills.push({file:f.name,scan:t.scan,...readBill(t.lines,kind)});showBills()}
+    catch(err){failed.push(f.name)}
+  }
+  $('bstat').textContent='Finished.'+(failed.length?' Could not read: '+failed.join(', '):'');e.target.value='';
+};
+$('binv').onchange=e=>{const t=e.target;bills[t.dataset.i][t.dataset.k]=t.type==='number'?+t.value||0:t.value.trim();showBills()};
+$('binv').onclick=e=>{if(e.target.dataset.del!==undefined){bills.splice(+e.target.dataset.del,1);showBills()}};
+const good=()=>{
+  const g=bills.filter(b=>!problem(b)),n=bills.length-g.length;
+  if(!g.length){alert('No bill is ready. Check the Status column.');return[]}
+  if(n&&!confirm(n+' bills with problems will be left out. Continue?'))return[];
+  return g;
+};
+const taxName=(b,t)=>(b.kind==='Sales'?'Output ':'Input ')+t;
+$('bm').onclick=()=>{
+  const g=good();if(!g.length)return;
+  const out=new Map();
+  for(const b of g){
+    const group=b.kind==='Sales'?'Sundry Debtors':'Sundry Creditors';
+    out.set(b.party,`<LEDGER NAME="${x(b.party)}" ACTION="Create"><NAME>${x(b.party)}</NAME><PARENT>${group}</PARENT><ADDRESS.LIST><ADDRESS>${x(b.addr)}</ADDRESS></ADDRESS.LIST><PARTYGSTIN>${x(b.gst)}</PARTYGSTIN></LEDGER>`);
+    out.set(b.kind,ledger(b.kind,b.kind+' Accounts'));
+    for(const[t,v]of[['CGST',b.c],['SGST',b.sg],['IGST',b.ig]])if(v)out.set(taxName(b,t),ledger(taxName(b,t),'Duties & Taxes'));
+    if(diff(b))out.set('Round Off',ledger('Round Off','Indirect Expenses'));
+  }
+  send('All Masters',[...out.values()],'bills-1-ledgers.xml',$('co').value);
+};
+$('bv').onclick=()=>{
+  const g=good();if(!g.length)return;
+  send('Vouchers',g.map(b=>{
+    const sale=b.kind==='Sales';
+    const line=(n,a,dr)=>{if(a<0){a=-a;dr=!dr}return a?`<ALLLEDGERENTRIES.LIST><LEDGERNAME>${x(n)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr?'Yes':'No'}</ISDEEMEDPOSITIVE><AMOUNT>${(dr?-a:a).toFixed(2)}</AMOUNT></ALLLEDGERENTRIES.LIST>`:''};
+    return `<VOUCHER VCHTYPE="${b.kind}" ACTION="Create"><DATE>${b.date.replace(/-/g,'')}</DATE><VOUCHERTYPENAME>${b.kind}</VOUCHERTYPENAME><REFERENCE>${x(b.no)}</REFERENCE>${sale?`<VOUCHERNUMBER>${x(b.no)}</VOUCHERNUMBER>`:''}<PARTYLEDGERNAME>${x(b.party)}</PARTYLEDGERNAME>${line(b.party,b.total,sale)}${line(b.kind,b.taxable,!sale)}${line(taxName(b,'CGST'),b.c,!sale)}${line(taxName(b,'SGST'),b.sg,!sale)}${line(taxName(b,'IGST'),b.ig,!sale)}${line('Round Off',diff(b),!sale)}</VOUCHER>`;
+  }),'bills-2-vouchers.xml',$('co').value);
+};
+
+$('bfind').oninput=showBills;
+let books={};
+function makeBooks(){
+  books={};
+  const put=(k,r,a)=>k&&(books[k]??=[]).push({...r,acct:a});
+  report.forEach(a=>a.rows.forEach(r=>{put('Account: '+a.acct,r,a.acct);if(r.cat!=='Other')put('Head: '+r.cat,r,a.acct);if(r.party)put(r.party.toUpperCase(),r,a.acct)}));
+}
+function listNames(){
+  const q=$('find').value.toLowerCase(),k=Object.keys(books).filter(n=>n.toLowerCase().includes(q)).sort();
+  $('names').innerHTML=k.length?k.slice(0,60).map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('')+(k.length>60?`<p>${k.length-60} more. Type to search.</p>`:''):'<p>No ledger matches.</p>';
+}
+$('out').onclick=e=>{if(e.target.id!=='show')return;makeBooks();$('find').value='';$('led').innerHTML='';listNames();$('dlg').showModal()};
+$('find').oninput=listNames;
+$('shut').onclick=()=>$('dlg').close();
+$('names').onclick=e=>{
+  const n=e.target.dataset.n;if(!n)return;
+  const l=books[n].sort((a,b)=>a.d-b.d),sum=s=>l.filter(r=>r.flow*s>0).reduce((t,r)=>t+r.amt,0);
+  $('led').innerHTML=`<h2>${esc(n)}</h2><p>Received ${inr(sum(1))} | Paid ${inr(sum(-1))}</p><table><tr><th>Date<th>Account<th>Narration<th class="n">Received<th class="n">Paid</tr>${l.map(r=>`<tr><td>${day(r.d)}<td>${esc(r.acct)}<td>${esc(r.text)}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}</tr>`).join('')}</table>`;
+  $('led').scrollIntoView();
+};
+function route(){
+  const h=location.hash.slice(1),v=h==='bank'||h==='tally'?h:'';
+  $('home').className=v?'hide':'';
+  ['bank','tally'].forEach(i=>$(i).className=i===v?'on':'');scrollTo(0,0);
+}
+onhashchange=route;route();
+const root=document.documentElement,isDark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+const label=()=>$('theme').textContent=isDark()?'☀ Light theme':'☾ Dark theme';
+try{const t=localStorage.getItem('theme');if(t)root.dataset.theme=t}catch{}
+$('theme').onclick=()=>{root.dataset.theme=isDark()?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch{}label()};
+matchMedia('(prefers-color-scheme: dark)').onchange=label;label();
+addEventListener('pointermove',e=>{const r=$('ring');r.style.left=e.clientX+'px';r.style.top=e.clientY+'px';r.classList.toggle('big',!!e.target.closest('button,a,summary,select,input'))});
+const cv=$('bgc'),cx=cv.getContext('2d');
+let dots=[];
+function size(){cv.width=innerWidth;cv.height=innerHeight;dots=Array.from({length:Math.min(70,innerWidth/20)},()=>({x:Math.random()*cv.width,y:Math.random()*cv.height,a:Math.random()-.5,b:Math.random()-.5}))}
+function move(){
+  cx.clearRect(0,0,cv.width,cv.height);
+  cx.fillStyle=cx.strokeStyle=isDark()?'#e2b65a':'#17377a';
+  dots.forEach((p,i)=>{
+    p.x=(p.x+p.a*.4+cv.width)%cv.width;p.y=(p.y+p.b*.4+cv.height)%cv.height;
+    cx.globalAlpha=.45;cx.beginPath();cx.arc(p.x,p.y,2,0,7);cx.fill();
+    for(const q of dots.slice(i+1)){const d=Math.hypot(p.x-q.x,p.y-q.y);if(d<130){cx.globalAlpha=.18*(1-d/130);cx.beginPath();cx.moveTo(p.x,p.y);cx.lineTo(q.x,q.y);cx.stroke()}}
+  });
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(move);
+}
+addEventListener('resize',size);size();move();
+</script></body></html>
