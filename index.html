@@ -36,9 +36,10 @@ dialog{width:min(950px,94vw);height:84vh;background:var(--bg);color:var(--fg);bo
 @media(pointer:coarse){#ring{display:none}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .note{border:1px solid var(--gold);border-radius:10px;padding:10px 14px;font-weight:700;text-align:center}
 @media print{header,footer,#bgc,#ring,button,input,select,.note{display:none!important}}
+#theme{width:40px;height:40px;padding:0;border-radius:50%;display:grid;place-items:center;background:transparent;color:var(--fg);border:1px solid var(--l)}
 </style></head><body>
 <canvas id="bgc"></canvas><div id="ring"></div>
-<header><a class="logo" href="#">Ledger<b>Lift</b></a><button id="theme">Dark theme</button></header>
+<header><a class="logo" href="#">Ledger<b>Lift</b></a><button id="theme"></button></header>
 <main><div id="home"><div class="hero"><h1>From documents to books, faster</h1><p>Your files are processed inside your browser and are not uploaded.</p><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p></div>
 <div class="cards"><a class="card" href="#bank"><strong>Bank Statement Analysis</strong><small>Opening and closing balance, interest income and expense, and searchable ledgers for every account.</small></a>
 <a class="card" href="#tally"><strong>Import Voucher Details to Tally</strong><small>Turn purchase and sales bills, including scans, into Tally ledgers and vouchers.</small></a></div></div>
@@ -405,7 +406,8 @@ function route(){
 }
 onhashchange=route;route();
 const root=document.documentElement,isDark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
-const label=()=>$('theme').textContent=isDark()?'☀ Light theme':'☾ Dark theme';
+const SUN='<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',MOONI='<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>';
+const label=()=>{const t=isDark()?'Switch to light theme':'Switch to dark theme';$('theme').innerHTML=`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${isDark()?SUN:MOONI}</svg>`;$('theme').title=t;$('theme').setAttribute('aria-label',t)};
 try{const t=localStorage.getItem('theme');if(t)root.dataset.theme=t}catch{}
 $('theme').onclick=()=>{root.dataset.theme=isDark()?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch{}label()};
 matchMedia('(prefers-color-scheme: dark)').onchange=label;label();
