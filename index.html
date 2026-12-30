@@ -37,17 +37,18 @@ dialog{width:min(950px,94vw);height:84vh;background:var(--bg);color:var(--fg);bo
 .note{border:1px solid var(--gold);border-radius:10px;padding:10px 14px;font-weight:700;text-align:center}
 @media print{header,footer,#bgc,#ring,button,input,select,.note{display:none!important}}
 #theme{width:40px;height:40px;padding:0;border-radius:50%;display:grid;place-items:center;background:transparent;color:var(--fg);border:1px solid var(--l)}
-</style></head><body>
+.drop{border:2px dashed var(--l);border-radius:12px;padding:14px;margin:10px 0;display:block}.drop b{display:block}.tt td:nth-child(4){border-left:3px solid var(--gold)}
+</style><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head><body>
 <canvas id="bgc"></canvas><div id="ring"></div>
 <header><a class="logo" href="#">Ledger<b>Lift</b></a><button id="theme"></button></header>
 <main><div id="home"><div class="hero"><h1>From documents to books, faster</h1><p>Your files are processed inside your browser and are not uploaded.</p><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p></div>
 <div class="cards"><a class="card" href="#bank"><strong>Bank Statement Analysis</strong><small>Opening and closing balance, interest income and expense, and searchable ledgers for every account.</small></a>
 <a class="card" href="#tally"><strong>Import Voucher Details to Tally</strong><small>Turn purchase and sales bills, including scans, into Tally ledgers and vouchers.</small></a></div></div>
-<section id="bank"><a href="#">← Home</a><h1>Bank Statement Analysis</h1><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p><p><button class="wipe" data-w="bank">Clear data</button> <button onclick="print()">Print / Save PDF</button></p>
-<p>Add one client’s statements (PDF, any number of files and accounts). Files are read on this device and are not uploaded.</p>
-<p><label>Period <select id="per"><option value="fy">Financial year</option><option value="all">All entries</option><option value="q0">Q1 (Apr–Jun)</option><option value="q1">Q2 (Jul–Sep)</option><option value="q2">Q3 (Oct–Dec)</option><option value="q3">Q4 (Jan–Mar)</option><option value="d7">Last 7 days</option><option value="d30">Last 30 days</option><option value="m3">Last 3 months</option><option value="m6">Last 6 months</option><option value="m12">Last 12 months</option><option value="month">A particular month</option><option value="custom">From date to date</option><option value="n10">Last 10 transactions</option><option value="n50">Last 50 transactions</option></select></label> <label>FY <select id="fy"></select></label> <input autocomplete="off" type="month" id="mon" aria-label="Month"> <label>From <input autocomplete="off" type="date" id="from"></label> <label>To <input autocomplete="off" type="date" id="to"></label> <input autocomplete="off" type="file" id="files" accept=".pdf" multiple></p>
-<div id="list"></div><p><input autocomplete="off" type="search" id="tq" placeholder="Search narration or party"> <select id="tdir"><option value="">All entries</option><option value="1">Money in</option><option value="-1">Money out</option></select> <input autocomplete="off" type="number" id="tmin" placeholder="Min amount"> <input autocomplete="off" type="number" id="tmax" placeholder="Max amount"></p><div id="out"></div>
-<p><button id="csv">Download Excel-readable CSV</button> <button id="masters">1. Tally ledgers (XML)</button> <button id="vouchers">2. Tally vouchers (XML)</button></p>
+<section id="bank"><a href="#">← Home</a><h1>Bank Statement Analysis</h1><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p><label class="drop"><b>Upload bank / loan statements (PDF)</b><input type="file" id="files" accept=".pdf" multiple></label>
+<div id="results" class="hide"><p><button class="wipe" data-w="bank">Clear data</button></p><div id="list"></div>
+<p><label>Year type <select id="basis"><option value="3">Financial Year</option><option value="0">Calendar Year</option></select></label> <label>Year <select id="yr"></select></label> <label>Period <select id="part"></select></label></p>
+<p><button id="xl">Export to Excel</button> <button id="pdf">Export to PDF</button></p><div id="out"></div><p><button id="masters">Tally ledgers (XML)</button> <button id="vouchers">Tally vouchers (XML)</button></p></div>
 <script>
 function partyOf(t){
   const skip=/^(upi|neft|imps|rtgs|ach|nach|cr|dr|by|to|trf|transfer|p2a|p2m|payment|pay|paid|chq|cheque|clg|inb|mob|ib|net|bank|ref|no|sbi|hdfc|icici|axis|pnb|bob|sbin|hdfc bank|ybl|paytm)$/i;
@@ -57,8 +58,6 @@ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/p
 const $=id=>document.getElementById(id);
 const CATS=['Other','Interest income','Interest expense','Bank charges','Cash deposit','Cash withdrawal','Debtor receipt','Creditor payment','Business expense','Drawings / capital','Own account or loan transfer'];
 let files=[],report=[];
-for(let y=2027;y>=2022;y--)$('fy').add(new Option(y+'-'+String(y+1).slice(2),y));
-$('fy').value=2025;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const inr=v=>v==null?'Not found':Math.abs(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+(v<0?' Dr':'');
 const day=d=>d.toLocaleDateString('en-GB');
@@ -144,11 +143,11 @@ $('files').onchange=async e=>{
   e.target.value='';
 };
 function draw(){
-  $('list').innerHTML=files.length?'<h2>Files added</h2><p>Give files of the same account the same name.</p><div class="scroll"><table><tr><th>File<th>Account<th>Type<th>Entries</tr>'+files.map((f,i)=>`<tr><td>${esc(f.name)}<td><input autocomplete="off" data-i="${i}" data-k="acct" value="${esc(f.acct)}"><td><select data-i="${i}" data-k="type">${[['bank','Savings or current (select)'],['savings','Savings'],['current','Current'],['od','Overdraft / CC'],['loan','Loan']].map(([v,t])=>`<option value="${v}"${f.type===v?' selected':''}>${t}</option>`).join('')}</select><td>${f.rows.length||`<span class="warn">${esc(f.error||'None read. It may be a scanned PDF or an unsupported layout.')}</span>`}</tr>`).join('')+'</table></div>':'';
+  $('list').innerHTML=files.length?'<h2>Files added</h2><p>Change the type only if it was read wrongly.</p><div class="scroll"><table><tr><th>File<th>Account<th>Type<th>Entries</tr>'+files.map((f,i)=>`<tr><td>${esc(f.name)}<td>${esc(f.acct)}<td><select data-i="${i}" data-k="type">${[['bank','Savings or current (select)'],['savings','Savings'],['current','Current'],['od','Overdraft / CC'],['loan','Loan']].map(([v,t])=>`<option value="${v}"${f.type===v?' selected':''}>${t}</option>`).join('')}</select><td>${f.rows.length||`<span class="warn">${esc(f.error||'None read. It may be a scanned PDF or an unsupported layout.')}</span>`}</tr>`).join('')+'</table></div>':'';
   build();
 }
 $('list').onchange=e=>{const t=e.target;files[t.dataset.i][t.dataset.k]=t.value;draw()};
-$('fy').onchange=build;
+
 function guess(text,flow){
   if(/\b(int|interest)\b|int\.\s?(pd|coll)/i.test(text))return flow>0?'Interest income':'Interest expense';
   if(/charge|chrg|\bchg|\bfee\b|gst on/i.test(text)&&flow<0)return'Bank charges';
@@ -156,33 +155,30 @@ function guess(text,flow){
   if(/atm|cash wdl|cash withdrawal|to self/i.test(text))return'Cash withdrawal';
   return'Other';
 }
-function range(latest){
-  const p=$('per').value,y=+$('fy').value,date=v=>v?new Date(v+'T00:00:00'):null;
-  let from=new Date(1900,0,1),to=new Date(2900,0,1);
-  const L=latest,back=m=>new Date(L.getFullYear(),L.getMonth()-m,L.getDate()+1);
-  if(p==='fy'){from=new Date(y,3,1);to=new Date(y+1,2,31)}
-  if(p[0]==='q'){const q=+p[1];from=new Date(y,3+q*3,1);to=new Date(y,6+q*3,0)}
-  if(p[0]==='d'){from=new Date(L.getFullYear(),L.getMonth(),L.getDate()-p.slice(1)+1);to=L}
-  if(/^m\d/.test(p)){from=back(+p.slice(1));to=L}
-  if(p==='month'&&$('mon').value){const[a,b]=$('mon').value.split('-');from=new Date(a,b-1,1);to=new Date(a,b,0)}
-  if(p==='custom'){from=date($('from').value)||from;to=date($('to').value)||to}
-  return[from,to];
+const idx=d=>d.getFullYear()*12+d.getMonth(),mName=i=>MON[i%12].replace(/^./,c=>c.toUpperCase())+' '+Math.floor(i/12);
+const span=(a,b)=>a===b?mName(a):mName(a)+' to '+mName(b);
+function periods(){
+  const all=files.flatMap(f=>f.rows.map(r=>idx(r.d)));if(!all.length)return;
+  const lo=Math.min(...all),hi=Math.max(...all),st=+$('basis').value,fy=st===3;
+  const fill=(el,list)=>{const old=el.value;el.innerHTML=list.map(([v,t])=>`<option value="${v}">${t}</option>`).join('');if(list.some(o=>String(o[0])===old))el.value=old};
+  const yearOf=i=>Math.floor((i-st)/12),years=[];
+  for(let y=yearOf(hi);y>=yearOf(lo);y--)years.push([y,fy?`FY ${y}-${String(y+1).slice(2)}`:`CY ${y}`]);
+  fill($('yr'),years);
+  const s0=+$('yr').value*12+st,list=[];
+  const add=(a,b,t)=>{const x=Math.max(a,lo),y=Math.min(b,hi);if(x<=y)list.push([x+':'+y,t?`${t} (${span(x,y)})`:mName(x)])};
+  add(s0,s0+11,'All available');
+  for(let q=0;q<4;q++)add(s0+q*3,s0+q*3+2,'Q'+(q+1));
+  for(let m=0;m<12;m++)add(s0+m,s0+m);
+  fill($('part'),list);
 }
-function monthly(a){
-  const m=new Map();
-  for(const r of a.rows){const k=MON[r.d.getMonth()].toUpperCase()+' '+r.d.getFullYear();(m.get(k)||m.set(k,[]).get(k)).push(r)}
-  const t=(l,s)=>l.filter(r=>r.flow*s>0).reduce((n,r)=>n+r.amt,0);
-  return'<div class="scroll"><table><tr><th>Month<th class="n">Opening<th class="n">Money in<th class="n">Money out<th class="n">Closing</tr>'+[...m].map(([k,l],i,all)=>`<tr><td>${k}<td class="n">${inr(i?all[i-1][1].at(-1).signed:a.open)}<td class="n">${inr(t(l,1))}<td class="n">${inr(t(l,-1))}<td class="n">${inr(l.at(-1).signed)}</tr>`).join('')+'</table></div>';
-}
-function filterTx(){
-  const q=$('tq').value.toLowerCase(),d=+$('tdir').value,min=+$('tmin').value||0,max=+$('tmax').value||Infinity;
-  report.forEach((a,i)=>a.rows.forEach((r,j)=>{
-    const el=document.querySelector(`#out select[data-a="${i}"][data-r="${j}"]`);
-    el?.closest('tr').classList.toggle('hide',!((r.text+' '+r.party).toLowerCase().includes(q)&&(!d||r.flow*d>0)&&r.amt>=min&&r.amt<=max));
-  }));
-}
+function range(){const[a,b]=$('part').value.split(':').map(Number);return[new Date(Math.floor(a/12),a%12,1),new Date(Math.floor(b/12),b%12+1,0)]}
+const monthRows=a=>{const m=new Map();a.rows.forEach(r=>{const k=idx(r.d);m.has(k)||m.set(k,[]);m.get(k).push(r)});const t=(l,s)=>l.filter(r=>r.flow*s>0).reduce((n,r)=>n+r.amt,0),v=[...m];return v.map(([k,l],i)=>[mName(k),inr(i?v[i-1][1].at(-1).signed:a.open),inr(t(l,1)),inr(t(l,-1)),inr(l.at(-1).signed)])};
+const MH=['Month','Opening','Money in','Money out','Closing'],SH=['Account','Type','Opening Balance','Closing Balance','Interest Income','Interest Expense'];
+const TYPE={savings:'Savings',current:'Current',od:'Overdraft',loan:'Loan',bank:'Savings / Current'};
+const sumRows=()=>report.map(a=>[a.acct,TYPE[a.type],inr(a.open),inr(a.close),inr(a.inc),inr(a.exp)]);
+const tab=(h,r,c='')=>`<div class="scroll"><table class="${c}"><tr>${h.map(x=>'<th>'+x).join('')}</tr>${r.map(l=>'<tr>'+l.map(x=>'<td>'+esc(x)).join('')+'</tr>').join('')}</table></div>`;
 function build(){
-  const start=new Date(+$('fy').value,3,1),end=new Date(+$('fy').value+1,2,31);
+  periods();$('results').classList.toggle('hide',!files.length);
   const groups={};
   files.filter(f=>f.rows.length).forEach(f=>(groups[f.acct]??=[]).push(f));
   report=Object.entries(groups).map(([acct,list])=>{
@@ -214,9 +210,9 @@ function build(){
       r.party??=['Interest income','Interest expense','Bank charges','Cash deposit','Cash withdrawal'].includes(r.cat)?'':partyOf(r.text);
       prev=r.signed;
     }
-    const[from,to]=range(all[all.length-1].d);
+    const[from,to]=range();
     let rows=all.filter(r=>r.d>=from&&r.d<=to);
-    const p=$('per').value;if(p[0]==='n')rows=rows.slice(-p.slice(1));
+    
     const before=all[rows.length?all.indexOf(rows[0])-1:all.filter(r=>r.d<from).length-1];
     const open=before?before.signed:rows[0]?.open??null,close=rows.length?rows[rows.length-1].signed:before?.signed??null;
     const sum=c=>rows.filter(r=>r.cat===c).reduce((t,r)=>t+r.amt,0);
@@ -228,22 +224,12 @@ function build(){
     for(let i=1;i<rows.length;i++){const g=(rows[i].d.getFullYear()-rows[i-1].d.getFullYear())*12+rows[i].d.getMonth()-rows[i-1].d.getMonth();if(g>1)notes.push('No entries between '+day(rows[i-1].d)+' and '+day(rows[i].d)+'.')}
     const bad=rows.filter(r=>!r.ok).length;
     if(bad)notes.push(bad+' entries do not tally with the running balance (marked “Check”).');
-    return{acct,rows,notes,type:loan?'loan':list.some(f=>f.type==='od')?'od':list[0].type,open,close,inc:sum('Interest income'),exp:sum('Interest expense'),chg:sum('Bank charges')};
+    return{acct,rows,all,from,notes,type:loan?'loan':list.some(f=>f.type==='od')?'od':list[0].type,open,close,inc:sum('Interest income'),exp:sum('Interest expense'),chg:sum('Bank charges')};
   });
-  const open=[...document.querySelectorAll('#out details')].map(d=>d.open);
-  const TYPE={savings:'Savings',current:'Current',od:'Overdraft',loan:'Loan',bank:'Savings / Current'};
-  $('out').innerHTML=report.length?'<div class="top"><h2>Summary</h2><button id="show">Show Ledgers</button></div><div class="scroll"><table><tr><th>Account<th>Type<th class="n">Opening Balance<th class="n">Closing Balance<th class="n">Interest Income<th class="n">Interest Expense</tr>'+report.map(a=>`<tr><td>${esc(a.acct)}<td>${TYPE[a.type]}<td class="n">${inr(a.open)}<td class="n">${inr(a.close)}<td class="n">${inr(a.inc)}<td class="n">${inr(a.exp)}</tr>`).join('')+'</table></div><p>“Dr” means you owe the bank.</p>'+report.map((a,i)=>`${a.notes.map(n=>`<p class="warn">${esc(a.acct)}: ${esc(n)}</p>`).join('')}<h2>${esc(a.acct)}: month-wise</h2>${monthly(a)}<details${open[i]?' open':''}><summary>${esc(a.acct)}: check transactions</summary><div class="scroll"><table><tr><th>Date<th>Narration<th class="n">Money in<th class="n">Money out<th class="n">Balance<th>Party<th>Head</tr>${a.rows.map((r,j)=>`<tr><td>${day(r.d)}<td>${esc(r.text)}${r.ok?'':' <b class="warn">Check</b>'}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}<td class="n">${inr(r.signed)}<td><input autocomplete="off" data-a="${i}" data-r="${j}" data-k="party" value="${esc(r.party)}"><td><select data-a="${i}" data-r="${j}">${CATS.map(c=>`<option${c===r.cat?' selected':''}>${c}</option>`).join('')}</select></tr>`).join('')}</table></div></details>`).join(''):'';
-  filterTx();
+  const was=[...document.querySelectorAll('#out details')].map(d=>d.open);
+  $('out').innerHTML=report.length?'<div class="top"><h2>Summary</h2><button id="show">Show Ledgers</button></div>'+tab(SH,sumRows())+'<p>“Dr” means you owe the bank.</p>'+report.map((a,i)=>`${a.notes.map(n=>`<p class="warn">${esc(a.acct)}: ${esc(n)}</p>`).join('')}<h2>${esc(a.acct)}: month-wise</h2>${tab(MH,monthRows(a))}<details${was[i]?' open':''}><summary>Transactions (change a head if wrong)</summary><div class="scroll"><table><tr><th>Date<th>Narration<th class="n">Money in<th class="n">Money out<th class="n">Balance<th>Head</tr>${a.rows.map((r,j)=>`<tr><td>${day(r.d)}<td>${esc(r.text)}${r.ok?'':' <b class="warn">Check</b>'}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}<td class="n">${inr(r.signed)}<td><select data-a="${i}" data-r="${j}">${CATS.map(c=>`<option${c===r.cat?' selected':''}>${c}</option>`).join('')}</select></tr>`).join('')}</table></div></details>`).join(''):'';
 }
 $('out').onchange=e=>{const t=e.target;report[t.dataset.a].rows[t.dataset.r][t.dataset.k||'cat']=t.value.trim();const y=scrollY;build();scrollTo(0,y)};
-$('csv').onclick=()=>{
-  if(!report.length)return alert('Add statements first.');
-  const q=v=>{let s=String(v??'');if(typeof v==='string'&&/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
-  const out=[['Account','Opening','Closing','Interest income','Interest expense','Charges'],...report.map(a=>[a.acct,a.open,a.close,a.inc,a.exp,a.chg]),[],['Account','Date','Narration','Money in','Money out','Balance','Head','Check'],...report.flatMap(a=>a.rows.map(r=>[a.acct,day(r.d),r.text,r.flow>0?r.amt:'',r.flow<0?r.amt:'',r.signed,r.cat,r.ok?'':'Check']))];
-  const link=document.createElement('a');
-  link.href=URL.createObjectURL(new Blob(['\ufeff'+out.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
-  link.download='bank-summary.csv';link.click();
-};
 const LEDGER={'Other':['Bank Suspense','Suspense A/c'],'Interest income':['Bank Interest Received','Indirect Incomes'],'Interest expense':['Interest Paid','Indirect Expenses'],'Bank charges':['Bank Charges','Indirect Expenses'],'Cash deposit':['Cash'],'Cash withdrawal':['Cash'],'Debtor receipt':['Debtors (Bank Receipts)','Sundry Debtors'],'Creditor payment':['Creditors (Bank Payments)','Sundry Creditors'],'Business expense':['Business Expenses','Indirect Expenses'],'Drawings / capital':['Drawings and Capital','Capital Account'],'Own account or loan transfer':['Transfer Clearing','Suspense A/c']};
 const GROUP={bank:'Bank Accounts',savings:'Bank Accounts',current:'Bank Accounts',od:'Bank OD A/c',loan:'Loans (Liability)'};
 const x=s=>esc(String(s).replace(/[\x00-\x1f]/g,' '));
@@ -279,11 +265,11 @@ $('vouchers').onclick=()=>{
   send('Vouchers',out,'tally-2-vouchers.xml');
 };
 </script></section>
-<section id="tally"><a href="#">← Home</a><h1>Import Voucher Details to Tally</h1><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p><p><button class="wipe" data-w="tally">Clear data</button></p>
-<p><label>Company name in Tally <input autocomplete="off" id="co"></label> <label>Company GSTIN <input autocomplete="off" id="gstin"></label></p>
-<p><label>These bills are <select id="kind"><option>Purchase</option><option>Sales</option></select></label> <input autocomplete="off" type="file" id="bills" accept=".pdf,image/*" multiple></p>
-<p id="bstat" role="status"></p><p><input autocomplete="off" id="bfind" type="search" placeholder="Search bills by party, number or file"> <b id="bcount"></b></p><div class="scroll" id="binv"></div>
-<p><button id="bm">1. Party ledgers (XML)</button> <button id="bv">2. Bill vouchers (XML)</button></p></section></main>
+<section id="tally"><a href="#">← Home</a><h1>Import Voucher Details to Tally</h1><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p><label class="drop"><b>Upload all purchase invoices</b><small>Goods and expense bills</small><br><input type="file" id="fPurchase" accept=".pdf,image/*" multiple></label><label class="drop"><b>Upload all sales invoices</b><small>Bills you issued</small><br><input type="file" id="fSales" accept=".pdf,image/*" multiple></label><label class="drop"><b>Upload all other invoices</b><small>Vehicle, computer, furniture, machinery, land, building and similar</small><br><input type="file" id="fOther" accept=".pdf,image/*" multiple></label>
+<p><button id="go">Create Tally files</button> <button class="wipe" data-w="tally">Clear data</button></p><p id="bstat" role="status"></p>
+<div id="done" class="hide"><p id="who"></p><p><button id="bm">1. Download ledgers file</button> <button id="bv">2. Download vouchers file</button> <b id="bcount"></b></p>
+<p>The table is for checking. Editing it is optional.</p><div class="scroll" id="binv"></div><div id="skip"></div></div></section>
+</main>
 <footer>Designed and Developed by <a href="https://anilkumarhotta.vercel.app" target="_blank" rel="noopener">Anil Kumar Hotta</a></footer>
 <dialog id="dlg"><div class="top"><h2>Ledgers</h2><button id="shut">Close</button></div><input autocomplete="off" id="find" type="search" placeholder="Search ledger name" style="width:100%"><div id="names"></div><div class="scroll" id="led"></div></dialog>
 <script>
@@ -306,7 +292,7 @@ async function textOf(file){
   return{lines:t.split('\n').filter(l=>l.trim()),scan:true};
 }
 function readBill(lines,kind){
-  const all=lines.join('\n'),own=$('gstin').value.trim().toUpperCase();
+  const all=lines.join('\n'),own=OWN;
   const gst=(all.toUpperCase().match(/\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]/g)||[]).find(g=>g!==own)||'';
   let at=kind==='Sales'?lines.findIndex(l=>/bill(ed)?\s*to|buyer|customer/i.test(l)):-1,party='';
   if(at>=0)party=lines[at].replace(/.*(bill(ed)?\s*to|buyer|customer)( name)?\s*[:\-]?/i,'').trim();
@@ -327,16 +313,36 @@ const problem=b=>!b.party||!b.date||!(b.total>0)?'Fill missing details':Math.abs
 const COLS=[['date','Date','date'],['no','Bill no.'],['party','Party'],['addr','Address'],['gst','GSTIN'],['taxable','Taxable','number'],['c','CGST','number'],['sg','SGST','number'],['ig','IGST','number'],['total','Total','number']];
 function showBills(){
   const bad=bills.filter(problem).length;$('bcount').textContent=bills.length?`${bills.length-bad} ready, ${bad} need attention`:'';
-  $('binv').innerHTML=bills.length?'<table><tr><th>File'+COLS.map(c=>'<th>'+c[1]).join('')+'<th>Status</tr>'+bills.map((b,i)=>`<tr class="${[b.file,b.party,b.no].join(' ').toLowerCase().includes($('bfind').value.toLowerCase())?'':'hide'}"><td>${esc(b.file)}<br>${b.kind}${b.scan?' (scan: verify every figure)':''}`+COLS.map(([k,,t])=>`<td><input autocomplete="off" type="${t||'text'}" data-i="${i}" data-k="${k}" value="${esc(b[k])}">`).join('')+`<td class="warn">${problem(b)||'OK'}<br><button data-del="${i}">Remove</button></tr>`).join('')+'</table>':'';
+  $('binv').innerHTML=bills.length?'<table><tr><th>File'+COLS.map(c=>'<th>'+c[1]).join('')+'<th>Status</tr>'+bills.map((b,i)=>`<tr class="${[b.file,b.party,b.no].join(' ').toLowerCase().includes('')?'':'hide'}"><td>${esc(b.file)}<br>${b.kind==='Other'?esc(b.head):b.kind}${b.scan?' (scan: verify every figure)':''}`+COLS.map(([k,,t])=>`<td><input autocomplete="off" type="${t||'text'}" data-i="${i}" data-k="${k}" value="${esc(b[k])}">`).join('')+`<td class="warn">${problem(b)||'OK'}<br><button data-del="${i}">Remove</button></tr>`).join('')+'</table>':'';
 }
-$('bills').onchange=async e=>{
-  const g=gen,list=[...e.target.files],kind=$('kind').value;let failed=[];
-  for(const [n,f] of list.entries()){
+let OWN='',skipped=[];
+const GSTS=t=>[...new Set(t.toUpperCase().match(/\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]/g)||[])];
+const NOT=[['E-way bill',/e-?way\s*bill\s*(system|details|no\b.*generated)|part\s*-?\s*a\b[\s\S]*part\s*-?\s*b\b/i],['Quotation',/quotation|estimate/i],['Proforma invoice',/pro-?forma/i],['Purchase order',/purchase order\s*$/im],['Delivery challan',/delivery challan/i],['Credit or debit note',/(credit|debit) note/i]];
+const ASSETS=[['Vehicle',/chassis|vehicle|motor ?(car|cycle)|scooter|ex-?showroom/i],['Computer',/laptop|computer|desktop|printer|server/i],['Furniture',/furniture|chair|table|almirah|sofa/i],['Land',/\bplot\b|\bland\b|sale deed|khata/i],['Building',/\bflat\b|building|apartment/i],['Plant and machinery',/machine|equipment|generator|air ?condition|plant/i]];
+$('go').onclick=async()=>{
+  const g=gen,list=['Purchase','Sales','Other'].flatMap(k=>[...$('f'+k).files].map(f=>[k,f])),docs=[];
+  if(!list.length){$('bstat').textContent='Upload at least one invoice first.';return}
+  bills=[];skipped=[];$('go').disabled=true;
+  for(const[n,[kind,f]]of list.entries()){
     $('bstat').textContent=`Reading ${n+1} of ${list.length}: ${f.name}`;
-    try{const t=await textOf(f);if(g!==gen)return;bills.push({file:f.name,scan:t.scan,...readBill(t.lines,kind)});showBills()}
-    catch(err){failed.push(f.name)}
+    try{const t=await textOf(f);if(g!==gen)break;docs.push({kind,f,...t})}catch{skipped.push([f.name,'Could not be opened'])}
   }
-  $('bstat').textContent='Finished.'+(failed.length?' Could not read: '+failed.join(', '):'');e.target.value='';
+  if(g===gen){
+    const count={};docs.forEach(d=>GSTS(d.lines.join(' ')).forEach(x=>count[x]=(count[x]||0)+1));
+    const top=Object.entries(count).sort((a,b)=>b[1]-a[1])[0];
+    OWN=top&&top[1]>1?top[0]:'';
+    for(const d of docs){
+      const text=d.lines.join('\n'),no=!/tax invoice/i.test(text)&&NOT.find(([,re])=>re.test(d.lines.slice(0,12).join('\n')));
+      if(no){skipped.push([d.f.name,no[0]+', not booked']);continue}
+      const b={file:d.f.name,scan:d.scan,...readBill(d.lines,d.kind)};
+      if(d.kind==='Other')b.head=ASSETS.find(([,re])=>re.test(text))?.[0]||'Miscellaneous Expenses';
+      bills.push(b);
+    }
+    $('who').textContent=OWN?'Your GSTIN, detected from the invoices: '+OWN:'Your GSTIN could not be detected. Check each party name.';
+    $('skip').innerHTML=skipped.length?'<h2>Left out</h2>'+tab(['File','Reason'],skipped):'';
+    $('done').classList.remove('hide');$('bstat').textContent='Finished. Open your company in Tally before importing.';showBills();
+  }
+  $('go').disabled=false;
 };
 $('binv').onchange=e=>{const t=e.target;bills[t.dataset.i][t.dataset.k]=t.type==='number'?+t.value||0:t.value.trim();showBills()};
 $('binv').onclick=e=>{if(e.target.dataset.del!==undefined){bills.splice(+e.target.dataset.del,1);showBills()}};
@@ -353,28 +359,71 @@ $('bm').onclick=()=>{
   for(const b of g){
     const group=b.kind==='Sales'?'Sundry Debtors':'Sundry Creditors';
     out.set(b.party,`<LEDGER NAME="${x(b.party)}" ACTION="Create"><NAME>${x(b.party)}</NAME><PARENT>${group}</PARENT><ADDRESS.LIST><ADDRESS>${x(b.addr)}</ADDRESS></ADDRESS.LIST><PARTYGSTIN>${x(b.gst)}</PARTYGSTIN></LEDGER>`);
-    out.set(b.kind,ledger(b.kind,b.kind+' Accounts'));
+    const head=b.head||b.kind;out.set(head,ledger(head,b.head?(head==='Miscellaneous Expenses'?'Indirect Expenses':'Fixed Assets'):b.kind+' Accounts'));
     for(const[t,v]of[['CGST',b.c],['SGST',b.sg],['IGST',b.ig]])if(v)out.set(taxName(b,t),ledger(taxName(b,t),'Duties & Taxes'));
     if(diff(b))out.set('Round Off',ledger('Round Off','Indirect Expenses'));
   }
-  send('All Masters',[...out.values()],'bills-1-ledgers.xml',$('co').value);
+  send('All Masters',[...out.values()],'bills-1-ledgers.xml');
 };
 $('bv').onclick=()=>{
   const g=good();if(!g.length)return;
   send('Vouchers',g.map(b=>{
-    const sale=b.kind==='Sales';
+    const sale=b.kind==='Sales',vt=b.head?'Journal':b.kind;
     const line=(n,a,dr)=>{if(a<0){a=-a;dr=!dr}return a?`<ALLLEDGERENTRIES.LIST><LEDGERNAME>${x(n)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr?'Yes':'No'}</ISDEEMEDPOSITIVE><AMOUNT>${(dr?-a:a).toFixed(2)}</AMOUNT></ALLLEDGERENTRIES.LIST>`:''};
-    return `<VOUCHER VCHTYPE="${b.kind}" ACTION="Create"><DATE>${b.date.replace(/-/g,'')}</DATE><VOUCHERTYPENAME>${b.kind}</VOUCHERTYPENAME><REFERENCE>${x(b.no)}</REFERENCE>${sale?`<VOUCHERNUMBER>${x(b.no)}</VOUCHERNUMBER>`:''}<PARTYLEDGERNAME>${x(b.party)}</PARTYLEDGERNAME>${line(b.party,b.total,sale)}${line(b.kind,b.taxable,!sale)}${line(taxName(b,'CGST'),b.c,!sale)}${line(taxName(b,'SGST'),b.sg,!sale)}${line(taxName(b,'IGST'),b.ig,!sale)}${line('Round Off',diff(b),!sale)}</VOUCHER>`;
-  }),'bills-2-vouchers.xml',$('co').value);
+    return `<VOUCHER VCHTYPE="${vt}" ACTION="Create"><DATE>${b.date.replace(/-/g,'')}</DATE><VOUCHERTYPENAME>${vt}</VOUCHERTYPENAME><REFERENCE>${x(b.no)}</REFERENCE>${sale?`<VOUCHERNUMBER>${x(b.no)}</VOUCHERNUMBER>`:''}<PARTYLEDGERNAME>${x(b.party)}</PARTYLEDGERNAME>${line(b.party,b.total,sale)}${line(b.head||b.kind,b.taxable,!sale)}${line(taxName(b,'CGST'),b.c,!sale)}${line(taxName(b,'SGST'),b.sg,!sale)}${line(taxName(b,'IGST'),b.ig,!sale)}${line('Round Off',diff(b),!sale)}</VOUCHER>`;
+  }),'bills-2-vouchers.xml');
 };
 
-$('bfind').oninput=showBills;
 let books={};
+const NOMINAL=['Interest income','Interest expense','Bank charges','Business expense'];
 function makeBooks(){
   books={};
-  const put=(k,r,a)=>k&&(books[k]??=[]).push({...r,acct:a});
-  report.forEach(a=>a.rows.forEach(r=>{put('Account: '+a.acct,r,a.acct);if(r.cat!=='Other')put('Head: '+r.cat,r,a.acct);if(r.party)put(r.party.toUpperCase(),r,a.acct)}));
+  const other=r=>r.cat.startsWith('Cash')?'Cash':r.party||(r.cat==='Other'?'Bank Suspense':r.cat);
+  const get=(n,open=0,nom=false)=>books[n]??={open,nom,items:[]};
+  report.forEach(a=>{
+    const me=get(a.acct,a.open||0);
+    a.all.filter(r=>r.d<a.from).forEach(r=>{const n=other(r);if(!NOMINAL.includes(n))get(n).open-=r.flow});
+    a.rows.forEach(r=>{
+      const n=other(r),inw=r.flow>0;
+      me.items.push({d:r.d,dr:inw,text:(inw?'To ':'By ')+n,amt:r.amt});
+      get(n,0,NOMINAL.includes(n)).items.push({d:r.d,dr:!inw,text:(inw?'By ':'To ')+a.acct,amt:r.amt});
+    });
+  });
+  for(const n in books)if(!books[n].items.length&&!books[n].open)delete books[n];
 }
+const LH=['Date','Dr. Particulars','Amount','Date','Cr. Particulars','Amount'];
+function tRows(b){
+  const L=[],R=[],num=v=>v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if(b.open>0)L.push(['','To Balance b/d',b.open]);if(b.open<0)R.push(['','By Balance b/d',-b.open]);
+  b.items.sort((p,q)=>p.d-q.d).forEach(i=>(i.dr?L:R).push([day(i.d),i.text,i.amt]));
+  const tot=l=>l.reduce((t,x)=>t+x[2],0),bal=tot(L)-tot(R),end=b.nom?'Profit & Loss A/c':'Balance c/d';
+  if(bal>.004)R.push(['','By '+end,bal]);if(bal<-.004)L.push(['','To '+end,-bal]);
+  const out=[],cell=x=>x?[x[0],x[1],num(x[2])]:['','',''];
+  for(let i=0;i<Math.max(L.length,R.length);i++)out.push([...cell(L[i]),...cell(R[i])]);
+  out.push(['','Total',num(tot(L)),'','Total',num(tot(R))]);
+  return out;
+}
+const title=()=>$('part').selectedOptions[0]?.text||'';
+function excel(sheets,name){
+  const wb=XLSX.utils.book_new();
+  sheets.forEach(([n,rows])=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),n));
+  XLSX.writeFile(wb,name+'.xlsx');
+}
+function pdfOut(parts,name){
+  const doc=new jspdf.jsPDF({orientation:'landscape'});
+  parts.forEach(([t,h,rows],i)=>{if(i)doc.addPage();doc.text(t+'  |  '+title(),14,14);doc.autoTable({startY:20,head:[h],body:rows,styles:{fontSize:8}})});
+  doc.save(name+'.pdf');
+}
+const txRows=()=>report.flatMap(a=>a.rows.map(r=>[a.acct,day(r.d),r.text,r.flow>0?r.amt:'',r.flow<0?r.amt:'',r.signed,r.cat]));
+const TH=['Account','Date','Narration','Money in','Money out','Balance','Head'];
+$('xl').onclick=()=>{
+  makeBooks();
+  excel([['Summary',[[title()],SH,...sumRows()]],['Month-wise',report.flatMap(a=>[[a.acct],MH,...monthRows(a),[]])],['Transactions',[TH,...txRows()]],['Ledgers',Object.entries(books).flatMap(([n,b])=>[[n+' A/c'],LH,...tRows(b),[]])]],'statement-analysis');
+};
+$('pdf').onclick=()=>{
+  makeBooks();
+  pdfOut([['Summary',SH,sumRows()],['Transactions',TH,txRows()],...Object.entries(books).map(([n,b])=>[n+' A/c',LH,tRows(b)])],'statement-analysis');
+};
 function listNames(){
   const q=$('find').value.toLowerCase(),k=Object.keys(books).filter(n=>n.toLowerCase().includes(q)).sort();
   $('names').innerHTML=k.length?k.slice(0,60).map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('')+(k.length>60?`<p>${k.length-60} more. Type to search.</p>`:''):'<p>No ledger matches.</p>';
@@ -384,18 +433,19 @@ $('find').oninput=listNames;
 $('shut').onclick=()=>$('dlg').close();
 $('names').onclick=e=>{
   const n=e.target.dataset.n;if(!n)return;
-  const l=books[n].sort((a,b)=>a.d-b.d),sum=s=>l.filter(r=>r.flow*s>0).reduce((t,r)=>t+r.amt,0);
-  $('led').innerHTML=`<h2>${esc(n)}</h2><p>Received ${inr(sum(1))} | Paid ${inr(sum(-1))}</p><table><tr><th>Date<th>Account<th>Narration<th class="n">Received<th class="n">Paid</tr>${l.map(r=>`<tr><td>${day(r.d)}<td>${esc(r.acct)}<td>${esc(r.text)}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}</tr>`).join('')}</table>`;
+  const rows=tRows(books[n]);
+  $('led').innerHTML=`<h2>${esc(n)} A/c</h2><p>${esc(title())}</p><button id="lx">Excel</button> <button id="lp">PDF</button>${tab(LH,rows,'tt')}`;
+  $('lx').onclick=()=>excel([['Ledger',[[n+' A/c'],[title()],LH,...rows]]],'ledger');
+  $('lp').onclick=()=>pdfOut([[n+' A/c',LH,rows]],'ledger');
   $('led').scrollIntoView();
 };
 function wipe(w){
   gen++;
-  if(w==='bank'){files=[];report=[];books={};$('out').innerHTML='';draw();['files','tq','tmin','tmax','mon','from','to','tdir','find'].forEach(i=>$(i).value='');$('per').value='fy';$('fy').value=2025;$('names').innerHTML=$('led').innerHTML='';$('dlg').close()}
-  else{bills=[];['bills','co','gstin','bfind'].forEach(i=>$(i).value='');$('bstat').textContent='';showBills()}
+  if(w==='bank'){files=[];report=[];books={};$('files').value='';$('basis').value='3';$('yr').innerHTML=$('part').innerHTML=$('names').innerHTML=$('led').innerHTML='';draw();$('dlg').close()}
+  else{bills=[];skipped=[];OWN='';['fPurchase','fSales','fOther'].forEach(i=>$(i).value='');$('bstat').textContent=$('who').textContent=$('skip').innerHTML=$('binv').innerHTML='';$('done').classList.add('hide')}
 }
 document.querySelectorAll('.wipe').forEach(b=>b.onclick=()=>confirm('Erase all data on this page?')&&wipe(b.dataset.w));
-['per','mon','from','to'].forEach(i=>$(i).onchange=build);
-['tq','tdir','tmin','tmax'].forEach(i=>$(i).oninput=filterTx);
+['basis','yr','part'].forEach(i=>$(i).onchange=build);
 onpageshow=e=>{if(e.persisted)location.reload()};
 let was='';
 function route(){
