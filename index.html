@@ -99,11 +99,11 @@ async function readLines(file){
   return lines;
 }
 function parse(lines){
-  const blocks=[];let cur=null,opening=null,wx=null,dx=null;
+  const blocks=[];let cur=null,openTag='',opening=null,wx=null,dx=null;
   for(const [n,l] of lines.entries()){
     const pos=lines.pos?.[n]||[],w=pos.find(p=>/withdraw|debit/i.test(p[0])),c=pos.find(p=>/deposit|credit/i.test(p[0]));
     if(w&&c&&w!==c&&!parseDate(l)){wx=w[1];dx=c[1]}
-    if(/opening balance|balance b\/f|brought forward/i.test(l)){const m=money(l);if(m.length&&opening===null)opening=m[0].v;cur=null;continue}
+    if(/opening balance|balance b\/f|brought forward/i.test(l)){const m=money(l);if(m.length&&opening===null)opening=m[0].v,openTag=m[0].t;cur=null;continue}
     if(!l||/closing balance|statement summary|page \s*(no|\d)|grand total/i.test(l)){cur=null;continue}
     const d=parseDate(l);
     if(d){cur={d,lines:[l],its:[...pos]};blocks.push(cur)}else if(cur&&cur.lines.length<5){cur.lines.push(l);cur.its.push(...pos)}
@@ -127,7 +127,7 @@ function parse(lines){
     if(Math.abs(diff-rows[i-1].amt)<.01)down++;
   }
   if(down>up||(rows.length>1&&down===up&&rows[0].d>rows[rows.length-1].d))rows.reverse();
-  return{rows,opening};
+  return{rows,opening,openTag};
 }
 let gen=0;
 $('files').onchange=async e=>{
@@ -136,7 +136,7 @@ $('files').onchange=async e=>{
     try{
       const lines=await readLines(f),r=parse(lines);
       if(g!==gen)return;
-            files.push({...r,name:f.name,acct:identify(lines,f.name),type:/overdraft|cash credit/i.test(lines.slice(0,60))?'od':/loan/i.test(lines.slice(0,30))?'loan':/current\s*(a\/c|account)/i.test(lines.slice(0,40).join(' '))?'current':/savings?\b/i.test(lines.slice(0,40).join(' '))?'savings':'bank'});
+            files.push({...r,name:f.name,acct:identify(lines,f.name),type:/overdraft|cash credit/i.test(lines.slice(0,60))?'od':/loan/i.test(lines.slice(0,30))?'loan':/(fixed|term|recurring) deposit (account|statement)/i.test(lines.slice(0,30).join(' '))?'deposit':/current\s*(a\/c|account)/i.test(lines.slice(0,40).join(' '))?'current':/savings?\b/i.test(lines.slice(0,40).join(' '))?'savings':'bank'});
     }catch(err){files.push({name:f.name,acct:f.name,type:'bank',rows:[],error:'Could not open: '+err.message})}
     draw();
   }
@@ -151,13 +151,13 @@ function identify(lines,file){
   return no?bank+' - '+no:bank+' ('+file+')';
 }
 function draw(){
-  $('list').innerHTML=files.length?'<h2>Files added</h2><p>Change the type only if it was read wrongly.</p><div class="scroll"><table><tr><th>File<th>Account<th>Type<th>Entries</tr>'+files.map((f,i)=>`<tr><td>${esc(f.name)}<td>${esc(f.acct)}<td><select data-i="${i}" data-k="type">${[['bank','Savings or current (select)'],['savings','Savings'],['current','Current'],['od','Overdraft / CC'],['loan','Loan']].map(([v,t])=>`<option value="${v}"${f.type===v?' selected':''}>${t}</option>`).join('')}</select><td>${f.rows.length||`<span class="warn">${esc(f.error||'None read. It may be a scanned PDF or an unsupported layout.')}</span>`}</tr>`).join('')+'</table></div>':'';
+  $('list').innerHTML=files.length?'<h2>Files added</h2><p>Change the type only if it was read wrongly.</p><div class="scroll"><table><tr><th>File<th>Account<th>Type<th>Entries</tr>'+files.map((f,i)=>`<tr><td>${esc(f.name)}<td>${esc(f.acct)}<td><select data-i="${i}" data-k="type">${[['bank','Savings or current (select)'],['savings','Savings'],['current','Current'],['deposit','Fixed / recurring deposit'],['od','Overdraft / CC'],['loan','Loan']].map(([v,t])=>`<option value="${v}"${f.type===v?' selected':''}>${t}</option>`).join('')}</select><td>${f.rows.length||`<span class="warn">${esc(f.error||'None read. It may be a scanned PDF or an unsupported layout.')}</span>`}</tr>`).join('')+'</table></div>':'';
   build();
 }
-$('list').onchange=e=>{const t=e.target;files[t.dataset.i][t.dataset.k]=t.value;draw()};
+$('list').onchange=e=>{const t=e.target;files[t.dataset.i][t.dataset.k]=t.value;files[t.dataset.i].rows.forEach(r=>{delete r.cat;delete r.party});draw()};
 
-function guess(text,flow){
-  if(/\b(int|interest)\b|int\.\s?(pd|coll)/i.test(text))return flow>0?'Interest income':'Interest expense';
+function guess(text,flow,owe){
+  if(/\b(int|interest)\b|int\.\s?(pd|coll)/i.test(text))return(owe?!(flow>0&&/refund|revers|waiv|subsidy/i.test(text)):flow<0)?'Interest expense':'Interest income';
   if(/charge|chrg|\bchg|\bfee\b|gst on/i.test(text)&&flow<0)return'Bank charges';
   if(/cash dep|by cash|\bcdm\b/i.test(text))return'Cash deposit';
   if(/atm|cash wdl|cash withdrawal|to self/i.test(text))return'Cash withdrawal';
@@ -192,11 +192,17 @@ function range(){
   if($('ptype').value==='d')return[new Date($('from').value+'T00:00:00'),new Date($('to').value+'T00:00:00')];
   const[a,b]=$('part').value.split(':').map(Number);return[new Date(Math.floor(a/12),a%12,1),new Date(Math.floor(b/12),b%12+1,0)];
 }
-const monthRows=a=>{const m=new Map();a.rows.forEach(r=>{const k=idx(r.d);m.has(k)||m.set(k,[]);m.get(k).push(r)});const t=(l,s)=>l.filter(r=>r.flow*s>0).reduce((n,r)=>n+r.amt,0),v=[...m];return v.map(([k,l],i)=>[mName(k),inr(i?v[i-1][1].at(-1).signed:a.open),inr(t(l,1)),inr(t(l,-1)),inr(l.at(-1).signed)])};
+const monthRows=a=>{const m=new Map();a.rows.forEach(r=>{const k=idx(r.d);m.has(k)||m.set(k,[]);m.get(k).push(r)});const t=(l,s)=>l.filter(r=>r.flow*s>0).reduce((n,r)=>n+r.amt,0),v=[...m];return v.map(([k,l],i)=>[mName(k),bal(i?v[i-1][1].at(-1).signed:a.open),inr(t(l,1)),inr(t(l,-1)),bal(l.at(-1).signed)])};
 const MH=['Month','Opening','Money in','Money out','Closing'],SH=['Account','Type','Opening Balance','Closing Balance','Interest Income','Interest Expense'];
-const TYPE={savings:'Savings',current:'Current',od:'Overdraft',loan:'Loan',bank:'Savings / Current'};
+const TYPE={deposit:'Deposit',savings:'Savings',current:'Current',od:'Overdraft',loan:'Loan',bank:'Savings / Current'};
 let picked='';
-const sumRows=()=>{const t=k=>report.reduce((n,a)=>n+(a[k]||0),0);return[...report.map(a=>[a.acct,TYPE[a.type],inr(a.open),inr(a.close),inr(a.inc),inr(a.exp)]),['Total','',inr(t('open')),inr(t('close')),inr(t('inc')),inr(t('exp'))]]};
+const bal=v=>v==null?'Not found':inr(Math.abs(v))+(v>0?' (Asset)':v<0?' (Liability)':'');
+const owes=a=>a.type==='od'||a.type==='loan';
+const groups=()=>[['Savings, current and deposit accounts',false],['Loan and overdraft accounts',true]].map(([t,o])=>[t,report.filter(a=>owes(a)===o)]).filter(g=>g[1].length);
+const line=a=>[a.acct,TYPE[a.type],bal(a.open),bal(a.close),inr(a.inc),inr(a.exp)];
+const total=l=>{const t=k=>Math.round(l.reduce((n,a)=>n+(a[k]||0),0)*100)/100;return['Total (net)','',bal(t('open')),bal(t('close')),inr(t('inc')),inr(t('exp'))]};
+const sumRows=()=>groups().flatMap(([t,l])=>[[t,'','','','',''],...l.map(line),total(l)]);
+const summary=()=>groups().map(([t,l])=>`<h2>${t}</h2><div class="scroll"><table><tr>${SH.map(h=>'<th>'+h).join('')}</tr>${l.map(a=>`<tr><td><button class="acc" data-acc="${report.indexOf(a)}">${esc(a.acct)}</button>`+line(a).slice(1).map(c=>'<td>'+c).join('')+'</tr>').join('')}<tr class="total">${total(l).map(c=>'<td>'+c).join('')}</tr></table></div>`).join('');
 const tab=(h,r,c='')=>`<div class="scroll"><table class="${c}"><tr>${h.map(x=>'<th>'+x).join('')}</tr>${r.map(l=>'<tr>'+l.map(x=>'<td>'+esc(x)).join('')+'</tr>').join('')}</table></div>`;
 function build(){
   periods();$('results').classList.toggle('hide',!files.length);
@@ -204,20 +210,24 @@ function build(){
   files.filter(f=>f.rows.length).forEach(f=>(groups[f.acct]??=[]).push(f));
   report=Object.entries(groups).map(([acct,list])=>{
     list.sort((a,b)=>a.rows[0].d-b.rows[0].d);
-    const loan=list.some(f=>f.type==='loan'),seen=new Set(),all=[];
+    const loan=list.some(f=>f.type==='loan'||f.type==='od'),seen=new Set(),all=[];
+    // Printed sign: a debit that raises the printed figure means positive = amount owed (the default)
+    let vote=0;
+    list.forEach(f=>f.rows.forEach((r,i)=>{if(i&&r.side&&!r.tag)vote+=Math.sign(r.bal-f.rows[i-1].bal)*r.side}));
+    const mult=loan&&vote<=0?-1:1;
     for(const f of list){
       const mine=[];
       f.rows.forEach((r,i)=>{
-        r.signed=loan&&!r.tag?-Math.abs(r.bal):r.bal;
+        r.signed=r.tag?r.bal:mult*r.bal;
         const key=[+r.d,r.amt,r.signed].join('|');
-        if(!seen.has(key)){mine.push(key);r.first=i===0?f.opening:null;all.push(r)}
+        if(!seen.has(key)){mine.push(key);r.first=i===0&&f.opening!=null?(f.openTag?f.opening:mult*f.opening):null;all.push(r)}
       });
       mine.forEach(k=>seen.add(k));
     }
     all.sort((a,b)=>a.d-b.d);
     let prev=null;
     for(const r of all){
-      if(prev===null&&r.first!=null)prev=loan?-Math.abs(r.first):r.first;
+      if(prev===null&&r.first!=null)prev=r.first;
       r.guessed=false;
       if(prev===null){
         const sign=r.side||(/\b(cr|by|credit|deposit|dep|received|int)\b/i.test(r.text)?1:-1);
@@ -227,7 +237,7 @@ function build(){
       const diff=r.signed-prev;
       r.ok=Math.abs(Math.abs(diff)-r.amt)<.01;
       r.flow=r.ok?diff:(/\bcr\b|by |dep|credit/i.test(r.text)&&!loan?r.amt:-r.amt);
-      r.cat??=guess(r.text,r.flow);
+      r.cat??=guess(r.text,r.flow,loan);
       r.party??=['Interest income','Interest expense','Bank charges','Cash deposit','Cash withdrawal'].includes(r.cat)?'':partyOf(r.text);
       prev=r.signed;
     }
@@ -245,14 +255,14 @@ function build(){
     for(let i=1;i<rows.length;i++){const g=(rows[i].d.getFullYear()-rows[i-1].d.getFullYear())*12+rows[i].d.getMonth()-rows[i-1].d.getMonth();if(g>1)notes.push('No entries between '+day(rows[i-1].d)+' and '+day(rows[i].d)+'.')}
     const bad=rows.filter(r=>!r.ok).length;
     if(bad)notes.push(bad+' entries do not tally with the running balance (marked “Check”).');
-    return{acct,rows,all,from,notes,type:loan?'loan':list.some(f=>f.type==='od')?'od':list[0].type,open,close,inc:sum('Interest income'),exp:sum('Interest expense'),chg:sum('Bank charges')};
+    return{acct,rows,all,from,notes,type:list.some(f=>f.type==='od')?'od':loan?'loan':list[0].type,open,close,inc:sum('Interest income'),exp:sum('Interest expense'),chg:sum('Bank charges')};
   });
   const i=report.findIndex(a=>a.acct===picked),a=report[i],open=document.querySelector('#out details')?.open;
-  $('out').innerHTML=report.length?'<div class="top"><h2>Summary</h2><button id="show">Show Ledgers</button></div><div class="scroll"><table><tr>'+SH.map(h=>'<th>'+h).join('')+'</tr>'+sumRows().map((r,k)=>k<report.length?`<tr><td><button class="acc" data-acc="${k}">${esc(r[0])}</button>`+r.slice(1).map(c=>'<td>'+c).join('')+'</tr>':'<tr class="total">'+r.map(c=>'<td>'+c).join('')+'</tr>').join('')+'</table></div><p>Click an account to see its details. “Dr” means you owe the bank.</p>'+(a?`${a.notes.map(n=>`<p class="warn">${esc(n)}</p>`).join('')}<h2>${esc(a.acct)}: month-wise</h2>${tab(MH,monthRows(a))}<details${open?' open':''}><summary>Transactions (change a head if wrong)</summary><div class="scroll"><table><tr><th>Date<th>Narration<th class="n">Money in<th class="n">Money out<th class="n">Balance<th>Head</tr>${a.rows.map((r,j)=>`<tr><td>${day(r.d)}<td>${esc(r.text)}${r.ok?'':' <b class="warn">Check</b>'}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}<td class="n">${inr(r.signed)}<td><select data-a="${i}" data-r="${j}">${CATS.map(c=>`<option${c===r.cat?' selected':''}>${c}</option>`).join('')}</select></tr>`).join('')}</table></div></details>`:''):'';
+  $('out').innerHTML=report.length?'<div class="top"><h2>Summary</h2><button id="show">Show Ledgers</button></div>'+summary()+'<p>Click an account to see its details.</p>'+(a?`${a.notes.map(n=>`<p class="warn">${esc(n)}</p>`).join('')}<h2>${esc(a.acct)}: month-wise</h2>${tab(MH,monthRows(a))}<details${open?' open':''}><summary>Transactions (change a head if wrong)</summary><div class="scroll"><table><tr><th>Date<th>Narration<th class="n">Money in<th class="n">Money out<th class="n">Balance<th>Head</tr>${a.rows.map((r,j)=>`<tr><td>${day(r.d)}<td>${esc(r.text)}${r.ok?'':' <b class="warn">Check</b>'}<td class="n">${r.flow>0?inr(r.amt):''}<td class="n">${r.flow<0?inr(r.amt):''}<td class="n">${bal(r.signed)}<td><select data-a="${i}" data-r="${j}">${CATS.map(c=>`<option${c===r.cat?' selected':''}>${c}</option>`).join('')}</select></tr>`).join('')}</table></div></details>`:''):'';
 }
 $('out').onchange=e=>{const t=e.target;report[t.dataset.a].rows[t.dataset.r][t.dataset.k||'cat']=t.value.trim();const y=scrollY;build();scrollTo(0,y)};
 const LEDGER={'Other':['Bank Suspense','Suspense A/c'],'Interest income':['Bank Interest Received','Indirect Incomes'],'Interest expense':['Interest Paid','Indirect Expenses'],'Bank charges':['Bank Charges','Indirect Expenses'],'Cash deposit':['Cash'],'Cash withdrawal':['Cash'],'Debtor receipt':['Debtors (Bank Receipts)','Sundry Debtors'],'Creditor payment':['Creditors (Bank Payments)','Sundry Creditors'],'Business expense':['Business Expenses','Indirect Expenses'],'Drawings / capital':['Drawings and Capital','Capital Account'],'Own account or loan transfer':['Transfer Clearing','Suspense A/c']};
-const GROUP={bank:'Bank Accounts',savings:'Bank Accounts',current:'Bank Accounts',od:'Bank OD A/c',loan:'Loans (Liability)'};
+const GROUP={deposit:'Deposits (Asset)',bank:'Bank Accounts',savings:'Bank Accounts',current:'Bank Accounts',od:'Bank OD A/c',loan:'Loans (Liability)'};
 const x=s=>esc(String(s).replace(/[\x00-\x1f]/g,' '));
 function send(kind,body,name,co){
   const xml=`<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>${kind}</REPORTNAME>${co?`<STATICVARIABLES><SVCURRENTCOMPANY>${x(co)}</SVCURRENTCOMPANY></STATICVARIABLES>`:''}</REQUESTDESC><REQUESTDATA>${body.map(b=>`<TALLYMESSAGE xmlns:UDF="TallyUDF">${b}</TALLYMESSAGE>`).join('')}</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
