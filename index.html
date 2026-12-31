@@ -47,6 +47,7 @@ tr.total td{font-weight:700;border-top:2px solid var(--gold)}.acc{background:non
 <div class="cards"><a class="card" href="#bank"><strong>Bank Statement Analysis</strong><small>Opening and closing balance, interest income and expense, and searchable ledgers for every account.</small></a>
 <a class="card" href="#tally"><strong>Import Voucher Details to Tally</strong><small>Turn purchase and sales bills, including scans, into Tally ledgers and vouchers.</small></a></div></div>
 <section id="bank"><a href="#">← Home</a><h1>Bank Statement Analysis</h1><p class="note">🔒 We don’t keep your data. Refreshing, closing or going back to Home erases it permanently.</p><label class="drop"><b>Upload bank / loan statements (PDF)</b><input type="file" id="files" accept=".pdf" multiple></label>
+<p><button id="start" class="hide">Start Analysis</button> <span id="astat" role="status"></span></p>
 <div id="results" class="hide"><p><button class="wipe" data-w="bank">Clear data</button></p><div id="list"></div>
 <p><label>Year type <select id="basis"><option value="3">Financial Year</option><option value="0">Calendar Year</option></select></label> <label>Year <select id="yr"></select></label> <label>Period type <select id="ptype"><option value="full">Full year</option><option value="q">Quarter</option><option value="m">Month</option><option value="d">From date to date</option></select></label> <label id="lpart">Choose <select id="part"></select></label> <span id="dates" class="hide"><label>From <input type="date" id="from"></label> <label>To <input type="date" id="to"></label></span></p>
 <p><button id="xl">Export to Excel</button> <button id="pdf">Export to PDF</button></p><div id="out"></div><p><button id="masters">Tally ledgers (XML)</button> <button id="vouchers">Tally vouchers (XML)</button></p></div>
@@ -130,17 +131,22 @@ function parse(lines){
   return{rows,opening,openTag};
 }
 let gen=0;
-$('files').onchange=async e=>{
-  const g=gen;
-  for(const f of e.target.files){
+$('files').onchange=()=>{const n=$('files').files.length;$('start').classList.toggle('hide',!n);$('astat').textContent=n?n+' file(s) selected.':''};
+$('start').onclick=async()=>{
+  const g=gen,list=[...$('files').files];
+  $('start').disabled=true;
+  for(const [n,f] of list.entries()){
+    $('astat').textContent=`Analysing ${n+1} of ${list.length}: ${f.name}`;
     try{
       const lines=await readLines(f),r=parse(lines);
       if(g!==gen)return;
             files.push({...r,name:f.name,acct:identify(lines,f.name),type:/overdraft|cash credit/i.test(lines.slice(0,60))?'od':/loan/i.test(lines.slice(0,30))?'loan':/(fixed|term|recurring) deposit (account|statement)/i.test(lines.slice(0,30).join(' '))?'deposit':/current\s*(a\/c|account)/i.test(lines.slice(0,40).join(' '))?'current':/savings?\b/i.test(lines.slice(0,40).join(' '))?'savings':'bank'});
     }catch(err){files.push({name:f.name,acct:f.name,type:'bank',rows:[],error:'Could not open: '+err.message})}
-    draw();
+    
   }
-  e.target.value='';
+  $('start').disabled=false;
+  if(g!==gen)return;
+  draw();$('files').value='';$('start').classList.add('hide');$('astat').textContent='Analysis complete.';
 };
 const BANKS={SBIN:'State Bank of India',HDFC:'HDFC Bank',ICIC:'ICICI Bank',UTIB:'Axis Bank',PUNB:'Punjab National Bank',BARB:'Bank of Baroda',CNRB:'Canara Bank',UBIN:'Union Bank of India',KKBK:'Kotak Mahindra Bank',IDIB:'Indian Bank',BKID:'Bank of India',IOBA:'Indian Overseas Bank',INDB:'IndusInd Bank',YESB:'Yes Bank',IDFB:'IDFC First Bank',FDRL:'Federal Bank',CBIN:'Central Bank of India',UCBA:'UCO Bank',MAHB:'Bank of Maharashtra',PSIB:'Punjab & Sind Bank',UTKS:'Utkarsh Bank',BDBL:'Bandhan Bank',AUBL:'AU Small Finance Bank'};
 function identify(lines,file){
@@ -472,7 +478,7 @@ $('names').onclick=e=>{
 };
 function wipe(w){
   gen++;
-  if(w==='bank'){files=[];report=[];books={};$('files').value='';picked='';$('ptype').value='full';$('from').value=$('to').value='';$('basis').innerHTML=$('yr').innerHTML=$('part').innerHTML=$('names').innerHTML=$('led').innerHTML='';draw();$('dlg').close()}
+  if(w==='bank'){files=[];report=[];books={};$('files').value='';$('start').classList.add('hide');$('start').disabled=false;$('astat').textContent='';picked='';$('ptype').value='full';$('from').value=$('to').value='';$('basis').innerHTML=$('yr').innerHTML=$('part').innerHTML=$('names').innerHTML=$('led').innerHTML='';draw();$('dlg').close()}
   else{bills=[];skipped=[];OWN='';['fPurchase','fSales','fOther'].forEach(i=>$(i).value='');$('bstat').textContent=$('who').textContent=$('skip').innerHTML=$('binv').innerHTML='';$('done').classList.add('hide')}
 }
 document.querySelectorAll('.wipe').forEach(b=>b.onclick=()=>confirm('Erase all data on this page?')&&wipe(b.dataset.w));
