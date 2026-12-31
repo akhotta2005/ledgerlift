@@ -39,6 +39,7 @@ dialog{width:min(950px,94vw);height:84vh;background:var(--bg);color:var(--fg);bo
 #theme{width:40px;height:40px;padding:0;border-radius:50%;display:grid;place-items:center;background:transparent;color:var(--fg);border:1px solid var(--l)}
 .drop{border:2px dashed var(--l);border-radius:12px;padding:14px;margin:10px 0;display:block}.drop b{display:block}.tt td:nth-child(4){border-left:3px solid var(--gold)}
 tr.total td{font-weight:700;border-top:2px solid var(--gold)}.acc{background:none;color:var(--gold);padding:0;text-align:left;text-decoration:underline}
+#accs button{margin:4px 4px 4px 0;background:transparent;color:var(--fg);border:1px solid var(--gold)}#accs button[aria-pressed=true]{background:var(--acc);color:var(--on)}
 </style><script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 </head><body>
 <canvas id="bgc"></canvas><div id="ring"></div>
@@ -308,7 +309,7 @@ $('vouchers').onclick=()=>{
 <p>The table is for checking. Editing it is optional.</p><div class="scroll" id="binv"></div><div id="skip"></div></div></section>
 </main>
 <footer>Designed and Developed by <a href="https://anilkumarhotta.vercel.app" target="_blank" rel="noopener">Anil Kumar Hotta</a></footer>
-<dialog id="dlg"><div class="top"><h2>Ledgers</h2><button id="shut">Close</button></div><input autocomplete="off" id="find" type="search" placeholder="Search ledger name" style="width:100%"><div id="names"></div><div class="scroll" id="led"></div></dialog>
+<dialog id="dlg"><div class="top"><h2>Ledgers</h2><button id="shut">Close</button></div><p><b>1. Select an account</b></p><div id="accs"></div><div id="pickl" class="hide"><p><b>2. Select a ledger</b></p><input autocomplete="off" id="find" type="search" placeholder="Search ledger name" style="width:100%"><div id="names"></div></div><div class="scroll" id="led"></div></dialog>
 <script>
 let bills=[],ocr;
 const NUM=l=>[...l.matchAll(/(?<![\d.])\d[\d,]*(?:\.\d{1,2})?(?![\d.]|\s*%)/g)].map(m=>+m[0].replace(/,/g,''));
@@ -413,11 +414,11 @@ $('bv').onclick=()=>{
 
 let books={};
 const NOMINAL=['Interest income','Interest expense','Bank charges','Business expense'];
-function makeBooks(){
+function makeBooks(list=report){
   books={};
   const other=r=>r.cat.startsWith('Cash')?'Cash':r.party||(r.cat==='Other'?'Bank Suspense':r.cat);
   const get=(n,open=0,nom=false)=>books[n]??={open,nom,items:[]};
-  report.forEach(a=>{
+  list.forEach(a=>{
     const me=get(a.acct,a.open||0);
     a.all.filter(r=>r.d<a.from).forEach(r=>{const n=other(r);if(!NOMINAL.includes(n))get(n).open-=r.flow});
     a.rows.forEach(r=>{
@@ -465,8 +466,15 @@ function listNames(){
   const q=$('find').value.toLowerCase(),k=Object.keys(books).filter(n=>n.toLowerCase().includes(q)).sort();
   $('names').innerHTML=k.length?k.slice(0,60).map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('')+(k.length>60?`<p>${k.length-60} more. Type to search.</p>`:''):'<p>No ledger matches.</p>';
 }
-$('out').onclick=e=>{const k=e.target.dataset.acc;if(k!==undefined){picked=report[k].acct;build();return}if(e.target.id!=='show')return;makeBooks();$('find').value='';$('led').innerHTML='';listNames();$('dlg').showModal()};
+$('out').onclick=e=>{const k=e.target.dataset.acc;if(k!==undefined){picked=report[k].acct;build();return}if(e.target.id!=='show')return;
+  $('accs').innerHTML=report.map((a,n)=>`<button data-l="${n}">${esc(a.acct)}</button> `).join('');
+  $('pickl').classList.add('hide');$('led').innerHTML='';$('dlg').showModal()};
 $('find').oninput=listNames;
+$('accs').onclick=e=>{
+  const n=e.target.dataset.l;if(n===undefined)return;
+  $('accs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===e.target));
+  makeBooks([report[n]]);$('find').value='';$('led').innerHTML='';$('pickl').classList.remove('hide');listNames();
+};
 $('shut').onclick=()=>$('dlg').close();
 $('names').onclick=e=>{
   const n=e.target.dataset.n;if(!n)return;
@@ -478,7 +486,7 @@ $('names').onclick=e=>{
 };
 function wipe(w){
   gen++;
-  if(w==='bank'){files=[];report=[];books={};$('files').value='';$('start').classList.add('hide');$('start').disabled=false;$('astat').textContent='';picked='';$('ptype').value='full';$('from').value=$('to').value='';$('basis').innerHTML=$('yr').innerHTML=$('part').innerHTML=$('names').innerHTML=$('led').innerHTML='';draw();$('dlg').close()}
+  if(w==='bank'){files=[];report=[];books={};$('files').value='';$('start').classList.add('hide');$('start').disabled=false;$('astat').textContent='';picked='';$('ptype').value='full';$('from').value=$('to').value='';$('basis').innerHTML=$('yr').innerHTML=$('part').innerHTML=$('names').innerHTML=$('led').innerHTML=$('accs').innerHTML='';draw();$('dlg').close()}
   else{bills=[];skipped=[];OWN='';['fPurchase','fSales','fOther'].forEach(i=>$(i).value='');$('bstat').textContent=$('who').textContent=$('skip').innerHTML=$('binv').innerHTML='';$('done').classList.add('hide')}
 }
 document.querySelectorAll('.wipe').forEach(b=>b.onclick=()=>confirm('Erase all data on this page?')&&wipe(b.dataset.w));
